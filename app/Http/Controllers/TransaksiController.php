@@ -5,15 +5,19 @@ namespace App\Http\Controllers;
 use App\Models\PackingList;
 use App\Models\Operasional;
 use App\Models\Komisi;
+use App\Models\Cashless;
+use App\Models\CashlessItem;
 use App\Models\BebanOps;
 use App\Models\Cabang;
 use App\Http\Requests\StorePackingListRequest;
 use App\Http\Requests\StoreOperasionalRequest;
 use App\Http\Requests\StoreKomisiRequest;
+use App\Http\Requests\StoreCashlessRequest;
 use App\Support\CodeGenerator;
 use App\Support\NumberParser;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class TransaksiController extends Controller
 {
@@ -336,6 +340,196 @@ class TransaksiController extends Controller
         $komisi->delete();
 
         $msg = "Transaksi komisi {$kode} berhasil dihapus.";
+        return $request->wantsJson() ? response()->json(['success' => true, 'message' => $msg]) : back()->with('success', $msg);
+    }
+
+    // ==========================================
+    // 4. TRANSAKSI CASHLESS (ARSIP SAJA)
+    // ==========================================
+    public function cashless()
+    {
+        $user = auth()->user();
+        if ($user && $user->isAdmin()) {
+            if (empty($user->id_cab)) {
+                abort(403, 'Akun Anda belum terikat ke cabang. Hubungi Owner.');
+            }
+        }
+
+        $query = Cashless::with(['cabang', 'items']);
+        if ($user && $user->isAdmin()) {
+            $query->where('id_cab', $user->id_cab);
+        }
+
+        $cashlesses = $query
+            ->orderBy('tanggal_cashless', 'desc')
+            ->orderBy('kode_trx_cs', 'desc')
+            ->get();
+
+        $cabangs = Cabang::orderBy('id_cab')->get();
+        $nextCode = CodeGenerator::nextCashlessCode();
+
+        return view('transaksi.cashless', compact('cashlesses', 'nextCode', 'cabangs'));
+    }
+
+    public function storeCashless(StoreCashlessRequest $request)
+    {
+        $user = auth()->user();
+        if ($user && $user->isAdmin()) {
+            if (empty($user->id_cab)) {
+                abort(403, 'Akun Anda belum terikat ke cabang. Hubungi Owner.');
+            }
+            $idCab = $user->id_cab;
+        } else {
+            $idCab = $request->id_cab;
+        }
+
+        $tanggalCashless = $this->parseDate($request->tanggal_cashless);
+        $kodeTrx = $request->kode_trx_cs ?: CodeGenerator::nextCashlessCode($tanggalCashless);
+        $createdBy = auth()->id() ?? 'USR-001';
+
+        // Parse items dari request
+        $rawItems = $request->input('items', []);
+        $parsedItems = [];
+        $totalCnote = 0.0;
+        $totalGoods = 0.0;
+
+        foreach ($rawItems as $item) {
+            $cnoteAmt = NumberParser::parse($item['cnote_amount'] ?? 0);
+            $goodsVal = isset($item['goods_val']) && $item['goods_val'] !== '' && $item['goods_val'] !== null
+                ? NumberParser::parse($item['goods_val'])
+                : 0.0;
+
+            $totalCnote += $cnoteAmt;
+            $totalGoods += $goodsVal;
+
+            $parsedItems[] = [
+                'merchant' => trim($item['merchant'] ?? ''),
+                'user_id_jne' => trim($item['user_id_jne'] ?? ''),
+                'cnote_no' => trim($item['cnote_no'] ?? ''),
+                'approved' => strtoupper(trim($item['approved'] ?? 'Y')),
+                'cnote_amount' => $cnoteAmt,
+                'destination' => trim($item['destination'] ?? ''),
+                'services' => trim($item['services'] ?? ''),
+                'goods_val' => $goodsVal,
+            ];
+        }
+
+        $jumlahConnote = count($parsedItems);
+
+        $cashless = DB::transaction(function () use ($kodeTrx, $tanggalCashless, $idCab, $jumlahConnote, $totalCnote, $totalGoods, $request, $createdBy, $parsedItems) {
+            $record = Cashless::create([
+                'kode_trx_cs' => $kodeTrx,
+                'tanggal_cashless' => $tanggalCashless,
+                'id_cab' => $idCab,
+                'jumlah_connote' => $jumlahConnote,
+                'total_cnote_amount' => $totalCnote,
+                'total_goods_val' => $totalGoods,
+                'ket_cashless' => $request->ket_cashless,
+                'created_by' => $createdBy,
+            ]);
+
+            foreach ($parsedItems as $pItem) {
+                $record->items()->create($pItem);
+            }
+
+            return $record;
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Transaksi Cashless berhasil disimpan.',
+                'data' => $cashless->load('items'),
+            ]);
+        }
+
+        return redirect()->route('transaksi.cashless')->with('success', 'Transaksi Cashless berhasil disimpan.');
+    }
+
+    public function updateCashless(StoreCashlessRequest $request, string $kode)
+    {
+        $cashless = Cashless::findOrFail($kode);
+        $this->authorize('update', $cashless);
+
+        $user = auth()->user();
+        if ($user && $user->isAdmin()) {
+            if (empty($user->id_cab)) {
+                abort(403, 'Akun Anda belum terikat ke cabang. Hubungi Owner.');
+            }
+            $idCab = $user->id_cab;
+        } else {
+            $idCab = $request->id_cab;
+        }
+
+        $tanggalCashless = $this->parseDate($request->tanggal_cashless);
+
+        // Parse items dari request
+        $rawItems = $request->input('items', []);
+        $parsedItems = [];
+        $totalCnote = 0.0;
+        $totalGoods = 0.0;
+
+        foreach ($rawItems as $item) {
+            $cnoteAmt = NumberParser::parse($item['cnote_amount'] ?? 0);
+            $goodsVal = isset($item['goods_val']) && $item['goods_val'] !== '' && $item['goods_val'] !== null
+                ? NumberParser::parse($item['goods_val'])
+                : 0.0;
+
+            $totalCnote += $cnoteAmt;
+            $totalGoods += $goodsVal;
+
+            $parsedItems[] = [
+                'merchant' => trim($item['merchant'] ?? ''),
+                'user_id_jne' => trim($item['user_id_jne'] ?? ''),
+                'cnote_no' => trim($item['cnote_no'] ?? ''),
+                'approved' => strtoupper(trim($item['approved'] ?? 'Y')),
+                'cnote_amount' => $cnoteAmt,
+                'destination' => trim($item['destination'] ?? ''),
+                'services' => trim($item['services'] ?? ''),
+                'goods_val' => $goodsVal,
+            ];
+        }
+
+        $jumlahConnote = count($parsedItems);
+
+        DB::transaction(function () use ($cashless, $tanggalCashless, $idCab, $jumlahConnote, $totalCnote, $totalGoods, $request, $parsedItems) {
+            $cashless->update([
+                'tanggal_cashless' => $tanggalCashless,
+                'id_cab' => $idCab,
+                'jumlah_connote' => $jumlahConnote,
+                'total_cnote_amount' => $totalCnote,
+                'total_goods_val' => $totalGoods,
+                'ket_cashless' => $request->ket_cashless,
+            ]);
+
+            $cashless->items()->delete();
+            foreach ($parsedItems as $pItem) {
+                $cashless->items()->create($pItem);
+            }
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Transaksi Cashless berhasil diperbarui.',
+                'data' => $cashless->load('items'),
+            ]);
+        }
+
+        return redirect()->route('transaksi.cashless')->with('success', 'Transaksi Cashless berhasil diperbarui.');
+    }
+
+    public function destroyCashless(Request $request, string $kode)
+    {
+        $cashless = Cashless::findOrFail($kode);
+        $this->authorize('delete', $cashless);
+
+        DB::transaction(function () use ($cashless) {
+            $cashless->items()->delete();
+            $cashless->delete();
+        });
+
+        $msg = "Transaksi Cashless berhasil dihapus.";
         return $request->wantsJson() ? response()->json(['success' => true, 'message' => $msg]) : back()->with('success', $msg);
     }
 }

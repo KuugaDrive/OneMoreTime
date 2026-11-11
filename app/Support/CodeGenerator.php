@@ -9,6 +9,7 @@ use App\Models\BebanOps;
 use App\Models\PackingList;
 use App\Models\Operasional;
 use App\Models\Komisi;
+use App\Models\Cashless;
 use Carbon\Carbon;
 
 class CodeGenerator
@@ -22,7 +23,7 @@ class CodeGenerator
 
     public static function nextCabangId(): string
     {
-        $last = Cabang::orderByRaw('CAST(SUBSTRING(id_cab, 4) AS UNSIGNED) DESC')->first();
+        $last = Cabang::withTrashed()->orderByRaw('CAST(SUBSTRING(id_cab, 4) AS UNSIGNED) DESC')->first();
         $num = $last ? (int) substr($last->id_cab, 3) + 1 : 1;
         return sprintf('CB-%03d', $num);
     }
@@ -74,6 +75,18 @@ class CodeGenerator
             ->first();
 
         $num = $last ? (int) substr($last->kode_trx_cl, 12) + 1 : 1;
+        return sprintf('%s%03d', $prefix, $num);
+    }
+
+    public static function nextCashlessCode(?string $date = null): string
+    {
+        $dateStr = $date ? Carbon::parse($date)->format('Ymd') : Carbon::now()->format('Ymd');
+        $prefix = "CS-{$dateStr}-";
+        $last = Cashless::where('kode_trx_cs', 'like', "{$prefix}%")
+            ->orderByRaw('CAST(SUBSTRING(kode_trx_cs, 13) AS UNSIGNED) DESC')
+            ->first();
+
+        $num = $last ? (int) substr($last->kode_trx_cs, 12) + 1 : 1;
         return sprintf('%s%03d', $prefix, $num);
     }
 }

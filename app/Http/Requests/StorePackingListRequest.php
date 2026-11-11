@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use App\Support\NumberParser;
+use App\Models\PackingList;
 use InvalidArgumentException;
 
 class StorePackingListRequest extends FormRequest
@@ -16,14 +17,21 @@ class StorePackingListRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if ($this->has('no_pl_jne') && is_string($this->no_pl_jne)) {
+        // BAGIAN B.2: Backend menyusun nilai utuh jika no_pl_nomor dikirim terpisah
+        if ($this->has('no_pl_nomor') && $this->filled('no_pl_nomor')) {
+            $kode = $this->filled('no_pl_kode') ? trim($this->no_pl_kode) : '17';
+            $nomor = trim($this->no_pl_nomor);
+            $this->merge([
+                'no_pl_jne' => 'PL/' . $kode . '/' . $nomor,
+            ]);
+        } elseif ($this->has('no_pl_jne') && is_string($this->no_pl_jne)) {
             $val = strtoupper(trim($this->no_pl_jne));
             $this->merge([
                 'no_pl_jne' => $val !== '' ? $val : null,
             ]);
         }
 
-        // Bagian A.6: Admin backend selalu memakai id_cab milik akun yang login dan mengabaikan request
+        // Admin backend selalu memakai id_cab milik akun yang login dan mengabaikan request
         $user = auth()->user();
         if ($user && $user->isAdmin()) {
             if (empty($user->id_cab)) {
@@ -38,14 +46,24 @@ class StorePackingListRequest extends FormRequest
     public function rules(): array
     {
         $kodeTrx = $this->route('kode') ?? $this->kode_trx_pl;
-        $isExisting = !empty($kodeTrx) && \App\Models\PackingList::where('kode_trx_pl', $kodeTrx)->exists();
+        $existingRecord = !empty($kodeTrx) ? PackingList::where('kode_trx_pl', $kodeTrx)->first() : null;
 
         $noPlRules = ['string', 'max:30'];
-        if ($isExisting) {
-            $noPlRules[] = 'nullable';
+        if ($existingRecord) {
             $noPlRules[] = Rule::unique('packing_lists', 'no_pl_jne')->ignore($kodeTrx, 'kode_trx_pl');
+            $currentVal = $this->no_pl_jne;
+            $oldVal = $existingRecord->no_pl_jne;
+
+            // BAGIAN B.3: Data lama yang formatnya tidak sesuai tetap valid jika tidak diubah.
+            // Format regex dipaksa hanya saat input baru atau saat no_pl_jne diubah.
+            if ($currentVal !== $oldVal && !empty($currentVal)) {
+                $noPlRules[] = 'regex:/^PL\/\d{1,3}\/\d{10}$/';
+            } else {
+                $noPlRules[] = 'nullable';
+            }
         } else {
             $noPlRules[] = 'required';
+            $noPlRules[] = 'regex:/^PL\/\d{1,3}\/\d{10}$/';
             $noPlRules[] = 'unique:packing_lists,no_pl_jne';
         }
 
@@ -57,7 +75,8 @@ class StorePackingListRequest extends FormRequest
             'total' => 'required',
             'discount_charge' => 'required',
             'e_voucher' => 'nullable',
-            'ket_trx_pl' => 'required|string',
+            // BAGIAN C.2: Keterangan PL menjadi OPSIONAL (nullable)
+            'ket_trx_pl' => 'nullable|string',
         ];
     }
 
@@ -109,6 +128,7 @@ class StorePackingListRequest extends FormRequest
     {
         return [
             'no_pl_jne.required' => 'Nomor PL JNE wajib diisi.',
+            'no_pl_jne.regex' => 'Nomor PL JNE harus berformat PL/<kode>/<10 digit>.',
             'no_pl_jne.unique' => 'Nomor PL JNE sudah pernah diinput.',
             'id_cab.required' => 'Cabang wajib dipilih.',
             'id_cab.exists' => 'Cabang yang dipilih tidak valid di sistem.',
@@ -118,7 +138,6 @@ class StorePackingListRequest extends FormRequest
             'jumlah_paket.min' => 'Jumlah paket tidak boleh negatif.',
             'total.required' => 'Total penjualan wajib diisi.',
             'discount_charge.required' => 'Discount charge wajib diisi.',
-            'ket_trx_pl.required' => 'Keterangan transaksi wajib diisi.',
         ];
     }
 }

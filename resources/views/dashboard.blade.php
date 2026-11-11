@@ -159,7 +159,7 @@
                 <table class="table table-app mb-0">
                     <thead>
                         <tr>
-                            <th>Kode Trx</th>
+                            <th>No. PL JNE</th>
                             <th>Cabang</th>
                             <th>Tanggal</th>
                             <th>Paket</th>
@@ -169,7 +169,7 @@
                     <tbody>
                         @forelse($recentPL as $pl)
                         <tr>
-                            <td><span class="font-monospace text-dark">{{ $pl['kode_trx_pl'] }}</span></td>
+                            <td><span class="font-monospace text-dark">{{ $pl['no_pl_jne'] ?: $pl['kode_trx_pl'] }}</span></td>
                             <td><span class="text-dark">{{ $pl['nama_cabang'] }}</span></td>
                             <td class="tabular-nums">{{ $pl['tanggal_pl'] }}</td>
                             <td class="tabular-nums">{{ $pl['jumlah_paket'] }}</td>

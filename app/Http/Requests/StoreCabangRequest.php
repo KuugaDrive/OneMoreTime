@@ -36,7 +36,7 @@ class StoreCabangRequest extends FormRequest
     {
         return [
             'nama_cabang.required' => 'Nama cabang wajib diisi.',
-            'nama_cabang.unique' => 'Nama cabang sudah terdaftar di sistem.',
+            'nama_cabang.unique' => 'Nama cabang pernah digunakan.',
             'alamat.required' => 'Alamat cabang wajib diisi.',
             'nama_pic.required' => 'Nama penanggung jawab (PIC) wajib diisi.',
             'user_name_jne.unique' => 'User Name JNE sudah pernah digunakan oleh cabang lain.',

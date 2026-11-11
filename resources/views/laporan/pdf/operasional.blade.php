@@ -2,6 +2,7 @@
 
 @section('title', 'Laporan Biaya Operasional - ' . $startDate . ' s/d ' . $endDate)
 @section('report-title', 'LAPORAN BIAYA OPERASIONAL')
+@section('page-size', 'A4 landscape')
 
 @section('content')
 @php

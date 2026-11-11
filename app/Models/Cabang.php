@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Cabang extends Model
 {
+    use SoftDeletes;
     protected $table = 'cabangs';
     protected $primaryKey = 'id_cab';
     public $incrementing = false;
@@ -34,6 +36,11 @@ class Cabang extends Model
     public function komisis(): HasMany
     {
         return $this->hasMany(Komisi::class, 'id_cab', 'id_cab');
+    }
+
+    public function cashlesses(): HasMany
+    {
+        return $this->hasMany(Cashless::class, 'id_cab', 'id_cab');
     }
 
     public function users(): HasMany

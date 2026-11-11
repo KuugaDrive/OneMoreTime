@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MasterController;
 use App\Http\Controllers\TransaksiController;
 use App\Http\Controllers\LaporanController;
+use App\Http\Controllers\EkstraksiPdfController;
 
 /*
 |--------------------------------------------------------------------------
@@ -32,12 +33,24 @@ Route::middleware(['auth', 'active'])->group(function () {
         return redirect()->route('dashboard');
     });
 
-    // Transaksi Packing List (Akses: Owner & Admin)
+    // Transaksi Packing List & Transaksi Cashless (Akses: Owner & Admin)
     Route::prefix('transaksi')->name('transaksi.')->group(function () {
         Route::get('/packing-list', [TransaksiController::class, 'packingList'])->name('packing-list');
         Route::post('/packing-list', [TransaksiController::class, 'storePackingList'])->name('packing-list.store');
+        Route::post('/packing-list/ekstrak-pdf', [EkstraksiPdfController::class, 'ekstrakPackingList'])
+            ->middleware('throttle:20,1')
+            ->name('packing-list.ekstrak-pdf');
         Route::put('/packing-list/{kode}', [TransaksiController::class, 'updatePackingList'])->name('packing-list.update');
         Route::delete('/packing-list/{kode}', [TransaksiController::class, 'destroyPackingList'])->name('packing-list.destroy');
+
+        // BAGIAN E: Transaksi Cashless (Arsip)
+        Route::get('/cashless', [TransaksiController::class, 'cashless'])->name('cashless');
+        Route::post('/cashless', [TransaksiController::class, 'storeCashless'])->name('cashless.store');
+        Route::post('/cashless/ekstrak-pdf', [EkstraksiPdfController::class, 'ekstrakCashless'])
+            ->middleware('throttle:20,1')
+            ->name('cashless.ekstrak-pdf');
+        Route::put('/cashless/{kode}', [TransaksiController::class, 'updateCashless'])->name('cashless.update');
+        Route::delete('/cashless/{kode}', [TransaksiController::class, 'destroyCashless'])->name('cashless.destroy');
     });
 
     // =========================================================================
@@ -100,6 +113,14 @@ Route::middleware(['auth', 'active'])->group(function () {
 
             Route::get('/komisi', [LaporanController::class, 'komisi'])->name('komisi');
             Route::get('/komisi/pdf', [LaporanController::class, 'komisiPdf'])->name('komisi.pdf');
+
+            // BAGIAN E: Laporan Cashless (Arsip)
+            Route::get('/cashless', [LaporanController::class, 'cashless'])->name('cashless');
+            Route::get('/cashless/pdf', [LaporanController::class, 'cashlessPdf'])->name('cashless.pdf');
+
+            // BAGIAN H: Laporan Pendapatan
+            Route::get('/pendapatan', [LaporanController::class, 'pendapatan'])->name('pendapatan');
+            Route::get('/pendapatan/pdf', [LaporanController::class, 'pendapatanPdf'])->name('pendapatan.pdf');
         });
     });
 });

@@ -157,6 +157,7 @@ CREATE TABLE `cabangs` (
   `nama_pic` varchar(100) NOT NULL,
   `user_name_jne` varchar(50) DEFAULT NULL,
   `no_hp` varchar(20) NOT NULL,
+  `deleted_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id_cab`),
@@ -258,6 +259,46 @@ CREATE TABLE `komisis` (
   CONSTRAINT `komisis_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id_user`),
   CONSTRAINT `komisis_id_cab_foreign` FOREIGN KEY (`id_cab`) REFERENCES `cabangs` (`id_cab`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 8. Tabel Transaksi Cashless (Header Arsip)
+CREATE TABLE `cashlesses` (
+  `kode_trx_cs` varchar(20) NOT NULL,
+  `tanggal_cashless` date NOT NULL,
+  `id_cab` varchar(10) NOT NULL,
+  `jumlah_connote` int(10) unsigned NOT NULL,
+  `total_cnote_amount` decimal(15,2) NOT NULL,
+  `total_goods_val` decimal(15,2) DEFAULT NULL,
+  `ket_cashless` text DEFAULT NULL,
+  `created_by` varchar(10) NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`kode_trx_cs`),
+  KEY `cashlesses_id_cab_foreign` (`id_cab`),
+  KEY `cashlesses_created_by_foreign` (`created_by`),
+  KEY `cashlesses_tanggal_cashless_index` (`tanggal_cashless`),
+  CONSTRAINT `cashlesses_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id_user`),
+  CONSTRAINT `cashlesses_id_cab_foreign` FOREIGN KEY (`id_cab`) REFERENCES `cabangs` (`id_cab`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. Tabel Transaksi Cashless Items (Arsip Per Connote)
+CREATE TABLE `cashless_items` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `kode_trx_cs` varchar(20) NOT NULL,
+  `merchant` varchar(100) NOT NULL,
+  `user_id_jne` varchar(50) NOT NULL,
+  `cnote_no` varchar(30) NOT NULL,
+  `approved` varchar(10) NOT NULL DEFAULT 'Y',
+  `cnote_amount` decimal(15,2) NOT NULL,
+  `destination` varchar(20) NOT NULL,
+  `services` varchar(20) NOT NULL,
+  `goods_val` decimal(15,2) NOT NULL DEFAULT 0.00,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `cashless_items_cnote_no_unique` (`cnote_no`),
+  KEY `cashless_items_kode_trx_cs_foreign` (`kode_trx_cs`),
+  CONSTRAINT `cashless_items_kode_trx_cs_foreign` FOREIGN KEY (`kode_trx_cs`) REFERENCES `cashlesses` (`kode_trx_cs`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
 ### 4.2 Diagram Relasi Entitas (ERD)
@@ -269,10 +310,13 @@ erDiagram
     cabangs ||--o{ packing_lists : "id_cab"
     cabangs ||--o{ operasionals : "id_cab"
     cabangs ||--o{ komisis : "id_cab"
+    cabangs ||--o{ cashlesses : "id_cab"
     beban_ops ||--o{ operasionals : "beban_ops_id"
     users ||--o{ packing_lists : "created_by"
     users ||--o{ operasionals : "created_by"
     users ||--o{ komisis : "created_by"
+    users ||--o{ cashlesses : "created_by"
+    cashlesses ||--o{ cashless_items : "kode_trx_cs"
 
     statuses {
         varchar(10) id_status PK
@@ -333,6 +377,28 @@ erDiagram
         text ket_trx_cl
         varchar(10) created_by FK
     }
+    cashlesses {
+        varchar(20) kode_trx_cs PK
+        varchar(10) id_cab FK
+        date tanggal_cashless
+        int jumlah_connote
+        decimal total_cnote_amount
+        decimal total_goods_val
+        text ket_cashless
+        varchar(10) created_by FK
+    }
+    cashless_items {
+        bigint id PK
+        varchar(20) kode_trx_cs FK
+        varchar(100) merchant
+        varchar(50) user_id_jne
+        varchar(30) cnote_no UK
+        varchar(10) approved
+        decimal cnote_amount
+        varchar(20) destination
+        varchar(20) services
+        decimal goods_val
+    }
 ```
 
 ### 4.3 Logika Generator Kode Unik (CodeGenerator)
@@ -349,6 +415,7 @@ Seluruh primary key pada sistem di-generate manual dengan prefix dan sequence 3 
    - `packing_lists`: `PL-YYYYMMDD-xxx` (contoh: `PL-20261105-001`) berdasarkan `tanggal_pl`.
    - `operasionals`: `OPS-YYYYMMDD-xxx` (contoh: `OPS-20261105-001`) berdasarkan `tanggal_trx_ops`.
    - `komisis`: `CL-YYYYMMDD-xxx` (contoh: `CL-20261105-001`) berdasarkan `tanggal_tf`.
+   - `cashlesses`: `CS-YYYYMMDD-xxx` (contoh: `CS-20261105-001`) berdasarkan `tanggal_cashless`.
    *Algoritma*: Mencari nomor kode transaksi terbesar dengan prefix `PL-YYYYMMDD-` pada tanggal tersebut. Sequence dihitung per hari dimulai dari `001`.
 
 3. **Penanganan Race Condition di Java**:
@@ -390,6 +457,10 @@ Sistem membedakan izin akses secara mutlak antara Owner dan Admin.
 | **Transaksi Packing List - Create** | Ya (Bebas Cabang) | Ya (Otomatis Cabang Sendiri) |
 | **Transaksi Packing List - Edit** | Ya (Kapan Saja) | Terbatas (Hari Ini Saja, Cabang Sendiri) |
 | **Transaksi Packing List - Delete** | Ya (Kapan Saja) | Ditolak (403) |
+| **Transaksi Cashless (Arsip) - View / List** | Ya (Semua Cabang) | Ya (Hanya Cabang Sendiri) |
+| **Transaksi Cashless (Arsip) - Create** | Ya (Bebas Cabang) | Ya (Otomatis Cabang Sendiri) |
+| **Transaksi Cashless (Arsip) - Edit** | Ya (Kapan Saja) | Terbatas (Hari Ini Saja, Cabang Sendiri) |
+| **Transaksi Cashless (Arsip) - Delete** | Ya (Kapan Saja) | Ditolak (403) |
 | **Transaksi Biaya Operasional (CRUD)** | Ya | Ditolak (403) |
 | **Transaksi Komisi Bulanan (CRUD)** | Ya | Ditolak (403) |
 | **Semua Laporan & Export PDF** | Ya | Ditolak (403) |
@@ -522,20 +593,25 @@ public class LabaBersihService {
 }
 ```
 
-### 5g. Rekonsiliasi Komisi Bulanan
+### 5g. Rekonsiliasi Komisi Bulanan & Grand Pendapatan
 Laporan Komisi Bulanan berfungsi merekonsiliasi antara **komisi hak agen menurut perhitungan sistem** dengan **uang transfer komisi riil yang masuk dari JNE**.
 
-1. **Komisi Menurut Sistem**: $\sum (\text{Discount Charge})$ dari transaksi Packing List pada periode terkait.
+1. **Komisi Menurut Sistem**: $\sum (\text{Discount Charge})$ dari transaksi Packing List pada periode terkait (inklusif).
 2. **Transfer Masuk**: $\sum (\text{Nominal})$ dari transaksi tabel `komisis` pada periode transfer.
-3. **Rumus Selisih**:
-   $$\text{Selisih} = \text{Transfer Masuk} - \text{Komisi Menurut Sistem}$$
-   - Nilai $0,00$: Cocok (Reconciled).
-   - Nilai Positif ($> 0$): Transfer JNE lebih besar dari hitungan sistem gerai.
-   - Nilai Negatif ($< 0$): Transfer JNE kurang dari hitungan sistem gerai (potensi klaim ke JNE).
-4. **Penanganan Lag Transfer (`komisi_transfer_lag_bulan`)**:
+3. **Penggantian Kolom Selisih Menjadi Grand Pendapatan**:
+   - Kolom "Selisih" beserta badge/warna selisih dihapus dari sistem.
+   - Digantikan oleh kolom **"Grand Pendapatan"**:
+     $$\text{Grand Pendapatan} = \text{Komisi Menurut Sistem} + (\text{Transfer Masuk, bila } \texttt{laba\_include\_komisi\_bulanan} == \text{true})$$
+   - Bila opsi nonaktif (default `false`), transfer komisi bulanan dicatat sebagai arsip/informasi transfer dan tidak menambah Grand Pendapatan.
+4. **Konsistensi Laba Bersih**:
+   $$\text{Laba Bersih} = \text{Grand Pendapatan} - \text{Biaya Operasional}$$
+5. **Catatan Penjelas di Bawah Tabel**:
+   > *"Komisi menurut sistem = total Discount Charge Packing List. Transfer masuk = uang yang dicatat sebagai Komisi Bulanan."*
+6. **Penanganan Lag Transfer (`komisi_transfer_lag_bulan`)**:
    - **Skenario Lag = 0**: Transfer bulan Maret 2026 disandingkan langsung dengan Packing List bulan Maret 2026.
    - **Skenario Lag = 1**: Komisi atas pengiriman paket bulan Februari 2026 baru ditransfer JNE pada bulan Maret 2026. Maka saat filter laporan ditarik untuk tanggal transfer Maret 2026, sistem secara otomatis menarik data Packing List dari bulan Februari 2026 ($M - 1$).
-5. **Independensi Selisih**: Nilai *Selisih* komisi **TIDAK PERNAH** dimasukkan ke dalam perhitungan Laba Bersih. Selisih murni bersifat rekonsiliasi audit internal.
+7. **Integritas Penamaan "CL"**:
+   Penamaan field `kode_trx_cl`, `ket_trx_cl`, serta prefix `CL-` tetap dipertahankan penuh demi stabilitas database dan kesinambungan kode.
 
 ### 5h. Parser Angka (NumberParser)
 Pengguna dapat memasukkan angka dalam gaya penulisan Indonesia (`1.234.567,89`), gaya Inggris (`1,234,567.89`), angka polos (`1234567.89`), dengan atau tanpa prefix mata uang (`Rp`, `rp`, `RP`).
@@ -626,14 +702,29 @@ Tabel berikut memuat aturan dan pesan error dalam bahasa Indonesia yang persis d
 | | `tanggal_tf` | `required` | `"Tanggal transfer komisi wajib diisi."` |
 | | `nominal` | `required` (NumberParser $> 0$) | `"Nominal transfer komisi wajib diisi."` |
 | | `ket_trx_cl` | `required|string` | `"Keterangan transaksi komisi wajib diisi."` |
+| **Cashless (Arsip)** | `tanggal_cashless` | `required` | `"Tanggal transaksi cashless wajib diisi."` |
+| | `id_cab` | `required|exists:cabangs,id_cab` | `"Cabang wajib dipilih."` / `"Cabang yang dipilih tidak valid di sistem."` |
+| | `items` | `required|array|min:1` | `"Minimal harus ada 1 baris connote."` |
+| | `items.*.merchant` | `required|string|max:100` | `"Merchant connote wajib diisi."` |
+| | `items.*.user_id_jne` | `required|string|max:50` | `"User Id JNE wajib diisi."` |
+| | `items.*.cnote_no` | `required|string|max:30|distinct|unique` | `"Cnote No. :nomor sudah pernah diinput."` |
+| | `items.*.approved` | `required|in:Y,N` | `"Approved wajib dipilih (Y atau N)."` |
+| | `items.*.cnote_amount` | `required` (NumberParser $\ge 0$) | `"Cnote amount connote wajib diisi."` |
+| | `items.*.destination` | `required|string|max:20` | `"Destination connote wajib diisi."` |
+| | `items.*.services` | `required|string|max:20` | `"Services connote wajib diisi."` |
+| | `items.*.goods_val` | `nullable` (NumberParser $\ge 0$) | `"Goods value tidak boleh bernilai negatif."` |
+| | `ket_cashless` | `nullable|string` | Opsional |
+| | *Header Totals* | Dihitung otomatis di backend | $\sum(\text{cnote\_amount}), \sum(\text{goods\_val}), \text{count}(\text{items})$ |
 
 ### 5j. Aturan Hapus Data Master (Referential Integrity)
 
-1. **Penghapusan Cabang (`cabangs`)**:
-   - Ditolak jika cabang masih memiliki akun Pengguna yang terikat:  
-     `"Cabang [Nama Cabang] ([ID]) tidak dapat dihapus karena masih digunakan oleh data pengguna (Admin)."`
-   - Ditolak jika cabang telah memiliki transaksi di `packing_lists`, `operasionals`, atau `komisis`:  
-     `"Cabang [Nama Cabang] ([ID]) tidak dapat dihapus karena masih digunakan dalam data transaksi."`
+1. **Penghapusan Cabang (`cabangs`) - Soft Delete**:
+   - Cabang menerapkan Soft Delete (`deleted_at`).
+   - Ditolak jika cabang masih memiliki akun Pengguna Admin berstatus Aktif (Level 1) yang terikat:  
+     `"Cabang masih dipakai oleh Admin: <nama>. Pindahkan Admin tersebut terlebih dahulu."`
+   - Keterikatan ke transaksi masa lalu (`packing_lists`, `operasionals`, `komisis`, `cashlesses`) **TIDAK LAGI MENGHALANGI PENGHAPUSAN**. Relasi transaksi menggunakan `withTrashed()` sehingga nama cabang tetap muncul di laporan historis dan PDF.
+   - Cabang yang terhapus tidak muncul di Master Cabang, dropdown form, atau filter laporan baru.
+   - Nama cabang dan `user_name_jne` yang sudah terhapus tetap mengunci unique constraint ("Nama cabang pernah digunakan.").
 2. **Penghapusan Beban Operasional (`beban_ops`)**:
    - Ditolak jika kategori beban sudah digunakan pada riwayat transaksi pengeluaran operasional:  
      `"Kategori operasional [Nama Beban] ([ID]) tidak dapat dihapus karena masih digunakan pada data transaksi operasional."`
@@ -735,6 +826,24 @@ Setiap layar harus dibangun dengan tata letak flat dan padat informasi:
   - **Perilaku Dinamis UI**: Nilai Grand Total dihitung otomatis secara instan di antarmuka setiap kali user mengetik pada kolom Total, Disc Charge, atau e-Voucher:
     `Grand Total = parse(Total) - parse(Disc Charge) - parse(e-Voucher)`
   - Keterangan: Textarea.
+  - **Panel Ekstraksi PDF ("Isi dari PDF")**:
+    - Tombol "Pilih PDF" untuk membaca file `PL_xxxx.pdf`.
+    - Mengisi otomatis No. PL JNE (prefix + 10 digit nomor), tanggal, total, discount charge, e-voucher, grand total, jumlah paket, dan mencocokkan cabang via `user_name_jne`.
+    - Peringatan amber ditampilkan di bawah panel jika terdapat perbedaan cross-check atau dokumen cancel/COD.
+    - Konfirmasi sebelum menimpa data bila form sudah terisi.
+    - PDF hanya mengisi form; penyimpanan tetap memerlukan klik Simpan manual dan validasi ulang penuh.
+
+### 6.7b Layar Transaksi Cashless (`/transaksi/cashless`)
+- **Tabel**: Kode Trx (`CS-xxx`), Tanggal, Cabang, Jumlah Connote, Total Cnote Amount, Total Goods Val, Keterangan, Pembuat, Tombol Aksi (Detail, Edit, Hapus).
+- **Form Input & Edit (Per Connote)**:
+  - Header: Tanggal, Cabang, Keterangan opsional.
+  - Tabel Dinamis Connote: Baris connote dapat ditambah/dihapus via antarmuka. Kolom: Merchant, User Id, Cnote No. (unik), Approved (Y/N), Cnote Amount, Destination, Services, Goods Val.
+  - Ringkasan readonly di bawah tabel: Jumlah connote, total Cnote Amount, total Goods Val dihitung otomatis dari baris.
+  - **Panel Ekstraksi PDF ("Isi dari PDF")**:
+    - Tombol "Pilih PDF" untuk membaca Laporan Cashless JNE.
+    - Mengisi otomatis tanggal, cabang, dan seluruh baris connote (kolom `HO No.`, `Created Date`, `QTY`, `Weight`, dan `No.` sengaja dibuang/tidak diambil).
+    - Menandai connote duplikat (kembar di PDF atau sudah ada di database) dengan tooltip "Cnote No. sudah pernah diinput".
+    - Menampilkan ringkasan connote terbaca di bawah panel.
 
 ### 6.8 Layar Transaksi Biaya Operasional (`/transaksi/operasional` - Khusus Owner)
 - **Tabel**: Kode Trx (`OPS-xxx`), Cabang, Tanggal, Kategori Beban, Nominal, Keterangan, Pembuat, Tombol Aksi (Edit, Hapus).

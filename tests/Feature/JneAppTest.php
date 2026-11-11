@@ -93,6 +93,8 @@ class JneAppTest extends TestCase
             '/laporan/operasional',
             '/laporan/laba-bersih',
             '/laporan/komisi',
+            '/laporan/cashless',
+            '/laporan/pendapatan',
         ];
 
         foreach ($restrictedUrls as $url) {
@@ -101,10 +103,13 @@ class JneAppTest extends TestCase
         }
     }
 
-    public function test_admin_can_access_packing_list(): void
+    public function test_admin_can_access_packing_list_and_cashless(): void
     {
-        $response = $this->actingAs($this->admin)->get('/transaksi/packing-list');
-        $response->assertStatus(200);
+        $responsePl = $this->actingAs($this->admin)->get('/transaksi/packing-list');
+        $responsePl->assertStatus(200);
+
+        $responseCs = $this->actingAs($this->admin)->get('/transaksi/cashless');
+        $responseCs->assertStatus(200);
     }
 
     public function test_owner_can_access_all_pages(): void
@@ -116,12 +121,15 @@ class JneAppTest extends TestCase
             '/master/ops',
             '/master/status',
             '/transaksi/packing-list',
+            '/transaksi/cashless',
             '/transaksi/operasional',
             '/transaksi/komisi',
             '/laporan/packing-list',
             '/laporan/operasional',
             '/laporan/laba-bersih',
             '/laporan/komisi',
+            '/laporan/cashless',
+            '/laporan/pendapatan',
         ];
 
         foreach ($pages as $url) {
@@ -251,6 +259,7 @@ class JneAppTest extends TestCase
         $response = $this->actingAs($this->owner)->deleteJson("/master/cabang/{$newCab->id_cab}");
         $response->assertStatus(200);
         $this->assertNull(Cabang::find($newCab->id_cab));
+        $newCab->forceDelete();
     }
 
     // =========================================================================
@@ -304,7 +313,7 @@ class JneAppTest extends TestCase
     public function test_crud_transaksi_packing_list_recalculates_grand_total_backend(): void
     {
         $response = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
-            'no_pl_jne' => 'PL/TEST/RECALC',
+            'no_pl_jne' => 'PL/17/2510009991',
             'id_cab' => 'CB-001',
             'tanggal_pl' => '20-05-2025',
             'total' => '2.500.000,00',
@@ -318,7 +327,7 @@ class JneAppTest extends TestCase
         $pl = PackingList::where('ket_trx_pl', 'Testing Trx PL Automated Recalc')->first();
         $this->assertNotNull($pl);
         $this->assertEquals('CB-001', $pl->id_cab);
-        $this->assertEquals('PL/TEST/RECALC', $pl->no_pl_jne);
+        $this->assertEquals('PL/17/2510009991', $pl->no_pl_jne);
         // Backend recalculates 2,500,000 - 250,000 = 2,250,000
         $this->assertEquals(2250000.00, (float) $pl->grand_total);
 
@@ -398,10 +407,10 @@ class JneAppTest extends TestCase
 
     public function test_backend_validates_required_fields(): void
     {
-        // 1. Packing List missing required fields
+        // 1. Packing List missing required fields (BAGIAN C.2: ket_trx_pl sekarang opsional)
         $responsePL = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', []);
         $responsePL->assertStatus(422);
-        $responsePL->assertJsonValidationErrors(['id_cab', 'tanggal_pl', 'jumlah_paket', 'total', 'discount_charge', 'ket_trx_pl']);
+        $responsePL->assertJsonValidationErrors(['no_pl_jne', 'id_cab', 'tanggal_pl', 'jumlah_paket', 'total', 'discount_charge']);
 
         // 2. Operasional missing required fields
         $responseOps = $this->actingAs($this->owner)->postJson('/transaksi/operasional', []);
@@ -479,6 +488,8 @@ class JneAppTest extends TestCase
             '/laporan/laba-bersih/pdf?tanggal_awal=01-01-2025&tanggal_akhir=31-03-2025&id_cab=CB-001',
             '/laporan/komisi/pdf?tanggal_awal=01-01-2025&tanggal_akhir=31-03-2025&id_cab=all',
             '/laporan/komisi/pdf?tanggal_awal=01-01-2025&tanggal_akhir=31-03-2025&id_cab=CB-001',
+            '/laporan/cashless/pdf?tanggal_awal=01-01-2025&tanggal_akhir=31-03-2025&id_cab=all',
+            '/laporan/cashless/pdf?tanggal_awal=01-01-2025&tanggal_akhir=31-03-2025&id_cab=CB-001',
         ];
 
         foreach ($pdfRoutes as $route) {
@@ -622,7 +633,7 @@ class JneAppTest extends TestCase
 
     public function test_user_name_jne_in_cabang_uniqueness_and_nullable(): void
     {
-        Cabang::where('id_cab', 'CB-TEST-1')->orWhere('id_cab', 'CB-TEST-2')->delete();
+        Cabang::withTrashed()->whereIn('id_cab', ['CB-TEST-1', 'CB-TEST-2'])->forceDelete();
 
         // 1. Cabang dengan user_name_jne bernilai null diizinkan lebih dari satu
         $cb1 = Cabang::create([
@@ -659,8 +670,8 @@ class JneAppTest extends TestCase
             $response->assertJsonValidationErrors(['user_name_jne']);
         }
 
-        $cb1->delete();
-        $cb2->delete();
+        $cb1->forceDelete();
+        $cb2->forceDelete();
     }
 
     public function test_old_packing_list_with_null_no_pl_jne_can_be_updated_without_requiring_it(): void
@@ -771,7 +782,7 @@ class JneAppTest extends TestCase
         // Admin mencoba mengirim id_cab CB-002
         $response = $this->actingAs($this->admin)->post('/transaksi/packing-list', [
             'kode_trx_pl' => 'PL-ADM-FORCED',
-            'no_pl_jne' => 'PL/ADM/FORCE01',
+            'no_pl_jne' => 'PL/17/2510009992',
             'id_cab' => 'CB-002', // disengaja kirim cabang lain
             'tanggal_pl' => '05-11-2026',
             'total' => '100.000,00',
@@ -865,7 +876,7 @@ class JneAppTest extends TestCase
     public function test_cannot_delete_cabang_used_by_user(): void
     {
         User::where('id_user', 'USR-INCB')->delete();
-        Cabang::where('id_cab', 'CB-TUSER')->delete();
+        Cabang::withTrashed()->where('id_cab', 'CB-TUSER')->forceDelete();
         $cb = Cabang::create([
             'id_cab' => 'CB-TUSER',
             'nama_cabang' => 'Cabang Testing User Protection',
@@ -891,12 +902,12 @@ class JneAppTest extends TestCase
         $response->assertJson([
             'success' => false,
         ]);
-        $this->assertStringContainsString('pengguna', strtolower($response->json('message')));
+        $this->assertStringContainsString('cabang masih dipakai oleh admin', strtolower($response->json('message')));
 
         $this->assertNotNull(Cabang::find('CB-TUSER'));
 
         $userInCb->delete();
-        $cb->delete();
+        $cb->forceDelete();
     }
 
     public function test_laporan_komisi_reconciliation_lag_0_and_1(): void
@@ -942,24 +953,25 @@ class JneAppTest extends TestCase
 
         // --- SKENARIO 1: lag = 0 ---
         config(['laporan.komisi_transfer_lag_bulan' => 0]);
+        config(['laporan.laba_include_komisi_bulanan' => true]);
 
         $resLag0 = $this->actingAs($this->owner)->get('/laporan/komisi?tanggal_awal=01-05-2026&tanggal_akhir=31-05-2026&id_cab=CB-001');
         $resLag0->assertStatus(200);
-        // Mei: komisi sistem = 100.000,00, transfer masuk = 120.000,00, selisih = + Rp 20.000,00
+        // Mei: komisi sistem = 100.000,00, transfer masuk = 120.000,00, Grand Pendapatan = 220.000,00
         $resLag0->assertSee('100.000,00');
         $resLag0->assertSee('120.000,00');
-        $resLag0->assertSee('+ Rp 20.000,00');
+        $resLag0->assertSee('220.000,00');
 
         // --- SKENARIO 2: lag = 1 ---
         // Transfer Juni 2026 (90.000) merekonsiliasi PL Mei 2026 (100.000)
         config(['laporan.komisi_transfer_lag_bulan' => 1]);
+        config(['laporan.laba_include_komisi_bulanan' => false]);
 
         $resLag1 = $this->actingAs($this->owner)->get('/laporan/komisi?tanggal_awal=01-06-2026&tanggal_akhir=30-06-2026&id_cab=CB-001');
         $resLag1->assertStatus(200);
-        // Juni: komisi sistem = 100.000,00 (dari PL Mei), transfer masuk = 90.000,00, selisih = - Rp 10.000,00
+        // Juni: komisi sistem = 100.000,00 (dari PL Mei), transfer masuk = 90.000,00, Grand Pendapatan = 100.000,00 (karena include_komisi = false)
         $resLag1->assertSee('100.000,00');
         $resLag1->assertSee('90.000,00');
-        $resLag1->assertSee('- Rp 10.000,00');
         $resLag1->assertSee('1 bulan sebelumnya');
 
         // Bersihkan
@@ -988,12 +1000,12 @@ class JneAppTest extends TestCase
         ]);
 
         config(['laporan.komisi_transfer_lag_bulan' => 0]);
+        config(['laporan.laba_include_komisi_bulanan' => false]);
 
-        // Cek cabang CB-001: transfer 0, komisi sistem 50.000, selisih - Rp 50.000,00
+        // Cek cabang CB-001: transfer 0, komisi sistem 50.000, Grand Pendapatan 50.000,00
         $resCb1 = $this->actingAs($this->owner)->get('/laporan/komisi?tanggal_awal=01-07-2026&tanggal_akhir=31-07-2026&id_cab=CB-001');
         $resCb1->assertStatus(200);
         $resCb1->assertSee('50.000,00');
-        $resCb1->assertSee('- Rp 50.000,00');
 
         // Cek cabang CB-002: tidak boleh melihat data cabang CB-001
         $resCb2 = $this->actingAs($this->owner)->get('/laporan/komisi?tanggal_awal=01-07-2026&tanggal_akhir=31-07-2026&id_cab=CB-002');
@@ -1182,5 +1194,800 @@ class JneAppTest extends TestCase
         // 4. Admin Hapus Komisi -> 403
         $resKomDel = $this->actingAs($this->admin)->deleteJson("/transaksi/komisi/{$komisi->kode_trx_cl}");
         $resKomDel->assertStatus(403);
+    }
+
+    public function test_inclusive_date_filter_boundary_cases(): void
+    {
+        // Bersihkan data tes jika ada
+        PackingList::whereIn('kode_trx_pl', ['PL-TEST-01', 'PL-TEST-10', 'PL-TEST-FEB28', 'PL-TEST-FEB29', 'PL-TEST-JAN31', 'PL-TEST-APR30'])->delete();
+        Operasional::whereIn('kode_trx_ops', ['OPS-TEST-01', 'OPS-TEST-10'])->delete();
+        Komisi::whereIn('kode_trx_cl', ['CL-TEST-01', 'CL-TEST-10'])->delete();
+
+        // 1. Data pada tanggal 01-02-2026 dan 10-02-2026
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-01',
+            'no_pl_jne' => 'PL/17/2602000001',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-02-01',
+            'total' => 100000,
+            'discount_charge' => 20000,
+            'e_voucher' => 0,
+            'grand_total' => 80000,
+            'jumlah_paket' => 5,
+            'ket_trx_pl' => 'PL Start Day 1',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-10',
+            'no_pl_jne' => 'PL/17/2602000010',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-02-10',
+            'total' => 150000,
+            'discount_charge' => 30000,
+            'e_voucher' => 0,
+            'grand_total' => 120000,
+            'jumlah_paket' => 8,
+            'ket_trx_pl' => 'PL End Day 10',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        // Tes akhir bulan 28 Feb 2026, 29 Feb 2024 (kabisat), 31 Jan 2026, 30 Apr 2026
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-FEB28',
+            'no_pl_jne' => 'PL/17/2602000028',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-02-28',
+            'total' => 50000,
+            'discount_charge' => 10000,
+            'grand_total' => 40000,
+            'jumlah_paket' => 2,
+            'ket_trx_pl' => 'PL Feb 28',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-FEB29',
+            'no_pl_jne' => 'PL/17/2402000029',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2024-02-29',
+            'total' => 60000,
+            'discount_charge' => 12000,
+            'grand_total' => 48000,
+            'jumlah_paket' => 3,
+            'ket_trx_pl' => 'PL Feb 29 Kabisat',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-JAN31',
+            'no_pl_jne' => 'PL/17/2601000031',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-01-31',
+            'total' => 70000,
+            'discount_charge' => 14000,
+            'grand_total' => 56000,
+            'jumlah_paket' => 4,
+            'ket_trx_pl' => 'PL Jan 31',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-APR30',
+            'no_pl_jne' => 'PL/17/2604000030',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-04-30',
+            'total' => 80000,
+            'discount_charge' => 16000,
+            'grand_total' => 64000,
+            'jumlah_paket' => 4,
+            'ket_trx_pl' => 'PL Apr 30',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Operasional::create([
+            'kode_trx_ops' => 'OPS-TEST-01',
+            'id_cab' => 'CB-001',
+            'tanggal_trx_ops' => '2026-02-01',
+            'beban_ops_id' => 'OP-001',
+            'nominal' => 25000,
+            'ket_trx_ops' => 'Ops Day 1',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Operasional::create([
+            'kode_trx_ops' => 'OPS-TEST-10',
+            'id_cab' => 'CB-001',
+            'tanggal_trx_ops' => '2026-02-10',
+            'beban_ops_id' => 'OP-001',
+            'nominal' => 35000,
+            'ket_trx_ops' => 'Ops Day 10',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Komisi::create([
+            'kode_trx_cl' => 'CL-TEST-01',
+            'id_cab' => 'CB-001',
+            'tanggal_tf' => '2026-02-01',
+            'nominal' => 50000,
+            'ket_trx_cl' => 'CL Day 1',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Komisi::create([
+            'kode_trx_cl' => 'CL-TEST-10',
+            'id_cab' => 'CB-001',
+            'tanggal_tf' => '2026-02-10',
+            'nominal' => 75000,
+            'ket_trx_cl' => 'CL Day 10',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        // Verifikasi Laporan PL filter 01-02-2026 s/d 10-02-2026
+        $resPl = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=01-02-2026&tanggal_akhir=10-02-2026');
+        $resPl->assertStatus(200);
+        $resPl->assertSee('PL Start Day 1');
+        $resPl->assertSee('PL End Day 10');
+        $resPl->assertDontSee('PL Feb 28');
+
+        // Verifikasi Laporan Ops filter 01-02-2026 s/d 10-02-2026
+        $resOps = $this->actingAs($this->owner)->get('/laporan/operasional?tanggal_awal=01-02-2026&tanggal_akhir=10-02-2026');
+        $resOps->assertStatus(200);
+        $resOps->assertSee('Ops Day 1');
+        $resOps->assertSee('Ops Day 10');
+
+        // Verifikasi Laporan Komisi filter 01-02-2026 s/d 10-02-2026
+        $resCl = $this->actingAs($this->owner)->get('/laporan/komisi?tanggal_awal=01-02-2026&tanggal_akhir=10-02-2026');
+        $resCl->assertStatus(200);
+        $resCl->assertSee('CL Day 1');
+        $resCl->assertSee('CL Day 10');
+
+        // Verifikasi LabaBersihService rentang 01-02-2026 s/d 10-02-2026
+        $service = new \App\Services\LabaBersihService();
+        $labaRes = $service->calculateMonthly('2026-02-01', '2026-02-10', 'CB-001');
+        // Total PL disc_charge = 20.000 + 30.000 = 50.000
+        $this->assertEquals(50000, $labaRes['totals']['total_disc_charge']);
+        // Total Ops = 25.000 + 35.000 = 60.000
+        $this->assertEquals(60000, $labaRes['totals']['total_ops']);
+
+        // Verifikasi filter tanggal akhir akhir bulan: 28 Feb 2026
+        $resFeb28 = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=28-02-2026&tanggal_akhir=28-02-2026');
+        $resFeb28->assertStatus(200);
+        $resFeb28->assertSee('PL Feb 28');
+
+        // Verifikasi filter 29 Feb 2024 (kabisat)
+        $resFeb29 = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=01-02-2024&tanggal_akhir=29-02-2024');
+        $resFeb29->assertStatus(200);
+        $resFeb29->assertSee('PL Feb 29 Kabisat');
+
+        // Verifikasi filter 31 Jan 2026
+        $resJan31 = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=01-01-2026&tanggal_akhir=31-01-2026');
+        $resJan31->assertStatus(200);
+        $resJan31->assertSee('PL Jan 31');
+
+        // Verifikasi filter 30 Apr 2026
+        $resApr30 = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=01-04-2026&tanggal_akhir=30-04-2026');
+        $resApr30->assertStatus(200);
+        $resApr30->assertSee('PL Apr 30');
+
+        // Cleanup
+        PackingList::whereIn('kode_trx_pl', ['PL-TEST-01', 'PL-TEST-10', 'PL-TEST-FEB28', 'PL-TEST-FEB29', 'PL-TEST-JAN31', 'PL-TEST-APR30'])->delete();
+        Operasional::whereIn('kode_trx_ops', ['OPS-TEST-01', 'OPS-TEST-10'])->delete();
+        Komisi::whereIn('kode_trx_cl', ['CL-TEST-01', 'CL-TEST-10'])->delete();
+    }
+
+    public function test_no_pl_jne_validation_and_features(): void
+    {
+        PackingList::whereIn('no_pl_jne', [
+            'PL/17/2510001234',
+            'PL/1/2510001234',
+            'PL/999/2510001234',
+            'PL/18/2510004621',
+        ])->delete();
+
+        // 1. Format Valid
+        $resValid = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => 'PL/17/2510001234',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '200.000,00',
+            'discount_charge' => '40.000,00',
+            'jumlah_paket' => 5,
+        ]);
+        $resValid->assertStatus(200);
+
+        // 2. Format Invalid (kurang dari 10 digit)
+        $resShort = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => 'PL/17/12345',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '200.000,00',
+            'discount_charge' => '40.000,00',
+            'jumlah_paket' => 5,
+        ]);
+        $resShort->assertStatus(422);
+        $resShort->assertJsonValidationErrors(['no_pl_jne']);
+        $this->assertStringContainsString('Nomor PL JNE harus berformat PL/<kode>/<10 digit>.', $resShort->json('errors.no_pl_jne.0'));
+
+        // 3. Format Invalid (kode lebih dari 3 digit)
+        $resLongCode = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => 'PL/1234/2510001234',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '200.000,00',
+            'discount_charge' => '40.000,00',
+            'jumlah_paket' => 5,
+        ]);
+        $resLongCode->assertStatus(422);
+
+        // 4. Duplicate no_pl_jne
+        $resDup = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => 'PL/17/2510001234',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '200.000,00',
+            'discount_charge' => '40.000,00',
+            'jumlah_paket' => 5,
+        ]);
+        $resDup->assertStatus(422);
+        $this->assertStringContainsString('Nomor PL JNE sudah pernah diinput.', $resDup->json('errors.no_pl_jne.0'));
+
+        // 5. Auto assemble dari no_pl_kode dan no_pl_nomor (Bagian B.2)
+        $resAssemble = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_kode' => '18',
+            'no_pl_nomor' => '2510004621',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '200.000,00',
+            'discount_charge' => '40.000,00',
+            'jumlah_paket' => 5,
+        ]);
+        $resAssemble->assertStatus(200);
+        $savedAssemble = PackingList::where('no_pl_jne', 'PL/18/2510004621')->first();
+        $this->assertNotNull($savedAssemble);
+
+        // 6. Edit record sendiri (ignore own record)
+        $resEditOwn = $this->actingAs($this->owner)->putJson("/transaksi/packing-list/{$savedAssemble->kode_trx_pl}", [
+            'no_pl_jne' => 'PL/18/2510004621',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-02-2026',
+            'total' => '300.000,00',
+            'discount_charge' => '60.000,00',
+            'jumlah_paket' => 6,
+        ]);
+        $resEditOwn->assertStatus(200);
+
+        // 7. Verifikasi kode_trx_pl tidak tampil di antarmuka (web & laporan)
+        $resView = $this->actingAs($this->owner)->get('/transaksi/packing-list');
+        $resView->assertStatus(200);
+        // Table header should contain No. PL JNE and not Kode Trx
+        $resView->assertSee('No. PL JNE');
+        $resView->assertDontSee('<th>Kode Trx</th>', false);
+
+        // Cleanup
+        PackingList::whereIn('no_pl_jne', [
+            'PL/17/2510001234',
+            'PL/1/2510001234',
+            'PL/999/2510001234',
+            'PL/18/2510004621',
+        ])->delete();
+    }
+
+    public function test_soft_delete_cabang_behavior(): void
+    {
+        // 1. Buat cabang khusus pengujian tanpa admin
+        Cabang::withTrashed()->where('id_cab', 'CB-SOFT')->forceDelete();
+        $cb = Cabang::create([
+            'id_cab' => 'CB-SOFT',
+            'nama_cabang' => 'Cabang Soft Delete Test',
+            'alamat' => 'Jl. Soft Delete',
+            'nama_pic' => 'PIC Soft',
+            'no_hp' => '081234567899',
+            'user_name_jne' => 'JNE_SOFT_TEST',
+        ]);
+
+        // Berikan transaksi ke cabang ini
+        PackingList::where('kode_trx_pl', 'PL-SOFT-01')->delete();
+        $pl = PackingList::create([
+            'kode_trx_pl' => 'PL-SOFT-01',
+            'no_pl_jne' => 'PL/17/2602009999',
+            'id_cab' => 'CB-SOFT',
+            'tanggal_pl' => '2026-02-15',
+            'total' => 200000,
+            'discount_charge' => 40000,
+            'e_voucher' => 0,
+            'grand_total' => 160000,
+            'jumlah_paket' => 3,
+            'ket_trx_pl' => 'PL in CB-SOFT',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        // Hapus cabang CB-SOFT (tanpa admin) -> WAJIB BERHASIL meskipun ada transaksi
+        $resDelete = $this->actingAs($this->owner)->deleteJson('/master/cabang/CB-SOFT');
+        $resDelete->assertStatus(200);
+        $resDelete->assertJson(['success' => true]);
+
+        // Verifikasi cabang terhapus secara soft (deleted_at terisi)
+        $this->assertNull(Cabang::find('CB-SOFT'));
+        $this->assertNotNull(Cabang::withTrashed()->find('CB-SOFT'));
+        $this->assertNotNull(Cabang::withTrashed()->find('CB-SOFT')->deleted_at);
+
+        // Verifikasi transaksi lama tetap utuh dan relasi cabang tetap menampilkan nama cabangnya
+        $plReloaded = PackingList::with('cabang')->where('kode_trx_pl', 'PL-SOFT-01')->first();
+        $this->assertNotNull($plReloaded);
+        $this->assertEquals('CB-SOFT', $plReloaded->id_cab);
+        $this->assertNotNull($plReloaded->cabang);
+        $this->assertEquals('Cabang Soft Delete Test', $plReloaded->cabang->nama_cabang);
+        $this->assertEquals('Cabang Soft Delete Test', $plReloaded->nama_cabang);
+
+        // Verifikasi laporan tetap menampilkan nama cabang terhapus
+        $resLaporan = $this->actingAs($this->owner)->get('/laporan/packing-list?tanggal_awal=15-02-2026&tanggal_akhir=15-02-2026');
+        $resLaporan->assertStatus(200);
+        $resLaporan->assertSee('Cabang Soft Delete Test');
+
+        // Verifikasi cabang terhapus tidak muncul di dropdown form input PL dan Master Cabang
+        $resFormPl = $this->actingAs($this->owner)->get('/transaksi/packing-list');
+        $resFormPl->assertStatus(200);
+        $resFormPl->assertDontSee('<option value="CB-SOFT">', false);
+
+        $resMasterCabang = $this->actingAs($this->owner)->get('/master/cabang');
+        $resMasterCabang->assertStatus(200);
+        $resMasterCabang->assertDontSee('CB-SOFT');
+
+        // Verifikasi nama cabang dan user_name_jne yang sudah dihapus tetap mengunci unique (tidak bisa dipakai cabang baru)
+        $resNewDup = $this->actingAs($this->owner)->postJson('/master/cabang', [
+            'nama_cabang' => 'Cabang Soft Delete Test',
+            'alamat' => 'Jl. Baru',
+            'nama_pic' => 'PIC Baru',
+            'no_hp' => '081234567811',
+            'user_name_jne' => 'JNE_SOFT_TEST',
+        ]);
+        $resNewDup->assertStatus(422);
+        $resNewDup->assertJsonValidationErrors(['nama_cabang']);
+        $this->assertStringContainsString('Nama cabang pernah digunakan.', $resNewDup->json('errors.nama_cabang.0'));
+
+        // Cleanup
+        $pl->delete();
+        Cabang::withTrashed()->where('id_cab', 'CB-SOFT')->forceDelete();
+    }
+
+    // =========================================================================
+    // BAGIAN E: TRANSAKSI & LAPORAN CASHLESS (ARSIP SAJA PER CONNOTE)
+    // =========================================================================
+    public function test_cashless_transaction_and_laporan_behavior(): void
+    {
+        \App\Models\CashlessItem::whereIn('cnote_no', [
+            '011234567801', '011234567802', '011234567803', '011234567804', '011234567805', '011234567806',
+            'DUP-FORM-001', 'DUP-DB-001', 'ADM-ITEM-001', 'ADM-ITEM-002', 'OWN-ITEM-001', 'YEST-001'
+        ])->delete();
+        \App\Models\Cashless::where('ket_cashless', 'like', '%Dokumen 6 Connote%')
+            ->orWhere('ket_cashless', 'like', '%Cashless Hari Ini%')
+            ->orWhere('ket_cashless', 'like', '%Arsip Lama%')
+            ->orWhereIn('kode_trx_cs', ['CS-TEST-ADM01', 'CS-TEST-OWN01', 'CS-TEST-YEST01', 'CS-TEST-OLD01'])
+            ->delete();
+
+        // 1. Simpan beberapa item dengan total otomatis benar
+        // Contoh dokumen: 6 connote, Cnote Amount 11.000 + 28.000 + 38.500 + 11.000 + 9.000 + 9.000 = 106.500, Goods Val. 725.500
+        $sampleItems = [
+            [
+                'merchant' => 'Shopee ID',
+                'user_id_jne' => 'JNE_SP_01',
+                'cnote_no' => '011234567801',
+                'approved' => 'Y',
+                'cnote_amount' => '11.000,00',
+                'destination' => 'CGK10000',
+                'services' => 'REG',
+                'goods_val' => '0,00',
+            ],
+            [
+                'merchant' => 'Tokopedia',
+                'user_id_jne' => 'JNE_TP_02',
+                'cnote_no' => '011234567802',
+                'approved' => 'Y',
+                'cnote_amount' => '28.000,00',
+                'destination' => 'BDO10000',
+                'services' => 'YES',
+                'goods_val' => '200.000,00',
+            ],
+            [
+                'merchant' => 'TikTok Shop',
+                'user_id_jne' => 'JNE_TT_03',
+                'cnote_no' => '011234567803',
+                'approved' => 'Y',
+                'cnote_amount' => '38.500,00',
+                'destination' => 'SUB10000',
+                'services' => 'REG',
+                'goods_val' => '350.500,00',
+            ],
+            [
+                'merchant' => 'Lazada ID',
+                'user_id_jne' => 'JNE_LZ_04',
+                'cnote_no' => '011234567804',
+                'approved' => 'Y',
+                'cnote_amount' => '11.000,00',
+                'destination' => 'JOG10000',
+                'services' => 'OKE',
+                'goods_val' => '100.000,00',
+            ],
+            [
+                'merchant' => 'Blibli',
+                'user_id_jne' => 'JNE_BB_05',
+                'cnote_no' => '011234567805',
+                'approved' => 'N',
+                'cnote_amount' => '9.000,00',
+                'destination' => 'SOC10000',
+                'services' => 'REG',
+                'goods_val' => '50.000,00',
+            ],
+            [
+                'merchant' => 'Bukalapak',
+                'user_id_jne' => 'JNE_BL_06',
+                'cnote_no' => '011234567806',
+                'approved' => 'Y',
+                'cnote_amount' => '9.000,00',
+                'destination' => 'SRG10000',
+                'services' => 'REG',
+                'goods_val' => '25.000,00',
+            ],
+        ];
+
+        $resSample = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'id_cab' => 'CB-001',
+            'ket_cashless' => 'Dokumen 6 Connote Contoh',
+            'items' => $sampleItems,
+        ]);
+        $resSample->assertStatus(200);
+        $resSample->assertJson(['success' => true]);
+
+        $csSampleKode = $resSample->json('data.kode_trx_cs');
+        $csSample = \App\Models\Cashless::with('items')->find($csSampleKode);
+        $this->assertNotNull($csSample);
+        $this->assertEquals(6, $csSample->jumlah_connote);
+        $this->assertEquals(106500.00, (float) $csSample->total_cnote_amount);
+        $this->assertEquals(725500.00, (float) $csSample->total_goods_val);
+        $this->assertCount(6, $csSample->items);
+
+        // 2. cnote_no duplikat ditolak dalam satu form
+        $resDupForm = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'id_cab' => 'CB-001',
+            'items' => [
+                [
+                    'merchant' => 'Shop A',
+                    'user_id_jne' => 'USR_A',
+                    'cnote_no' => 'DUP-FORM-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '15.000,00',
+                    'destination' => 'CGK10000',
+                    'services' => 'REG',
+                    'goods_val' => '0,00',
+                ],
+                [
+                    'merchant' => 'Shop B',
+                    'user_id_jne' => 'USR_B',
+                    'cnote_no' => 'DUP-FORM-001', // KEMBAR DALAM SATU FORM
+                    'approved' => 'Y',
+                    'cnote_amount' => '20.000,00',
+                    'destination' => 'BDO10000',
+                    'services' => 'REG',
+                    'goods_val' => '0,00',
+                ],
+            ],
+        ]);
+        $resDupForm->assertStatus(422);
+        $resDupForm->assertJsonValidationErrors(['items.1.cnote_no']);
+
+        // 3. cnote_no duplikat ditolak antar dokumen (sudah ada di database)
+        $resDupDb = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'id_cab' => 'CB-001',
+            'items' => [
+                [
+                    'merchant' => 'Shop C',
+                    'user_id_jne' => 'USR_C',
+                    'cnote_no' => '011234567801', // SUDAH ADA DI csSample
+                    'approved' => 'Y',
+                    'cnote_amount' => '15.000,00',
+                    'destination' => 'CGK10000',
+                    'services' => 'REG',
+                    'goods_val' => '0,00',
+                ],
+            ],
+        ]);
+        $resDupDb->assertStatus(422);
+        $resDupDb->assertJsonValidationErrors(['items.0.cnote_no']);
+
+        // 4. Admin hanya cabang akun: Admin menyimpan cashless dengan id_cab disengaja ke CB-002
+        $resAdmin = $this->actingAs($this->admin)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'id_cab' => 'CB-002', // Admin CB-001 mencoba kirim CB-002
+            'ket_cashless' => 'Cashless Hari Ini Admin',
+            'items' => [
+                [
+                    'merchant' => 'Merchant Admin',
+                    'user_id_jne' => 'ADM_USR',
+                    'cnote_no' => 'ADM-ITEM-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '50.000,00',
+                    'destination' => 'SUB10000',
+                    'services' => 'REG',
+                    'goods_val' => '100.000,00',
+                ],
+            ],
+        ]);
+        $resAdmin->assertStatus(200);
+
+        $csAdminKode = $resAdmin->json('data.kode_trx_cs');
+        $csAdmin = \App\Models\Cashless::find($csAdminKode);
+        $this->assertNotNull($csAdmin);
+        $this->assertEquals('CB-001', $csAdmin->id_cab); // Dipaksa ke CB-001
+        $this->assertEquals(1, $csAdmin->jumlah_connote);
+        $this->assertEquals(50000.00, (float) $csAdmin->total_cnote_amount);
+        $this->assertEquals(100000.00, (float) $csAdmin->total_goods_val);
+
+        // 5. Owner input cashless di CB-002
+        $resOwner = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'id_cab' => 'CB-002',
+            'ket_cashless' => 'Cashless Hari Ini Owner CB-002',
+            'items' => [
+                [
+                    'merchant' => 'Merchant Owner',
+                    'user_id_jne' => 'OWN_USR',
+                    'cnote_no' => 'OWN-ITEM-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '75.000,00',
+                    'destination' => 'BDO10000',
+                    'services' => 'REG',
+                    'goods_val' => '150.000,00',
+                ],
+            ],
+        ]);
+        $resOwner->assertStatus(200);
+
+        $csOwnerKode = $resOwner->json('data.kode_trx_cs');
+        $csOwner = \App\Models\Cashless::find($csOwnerKode);
+        $this->assertNotNull($csOwner);
+        $this->assertEquals('CB-002', $csOwner->id_cab);
+
+        // 6. Admin hanya melihat data cabangnya (CB-001) di index transaksi cashless
+        $resAdminIndex = $this->actingAs($this->admin)->get('/transaksi/cashless');
+        $resAdminIndex->assertStatus(200);
+        $resAdminIndex->assertSee('Cashless Hari Ini Admin');
+        $resAdminIndex->assertDontSee('Cashless Hari Ini Owner CB-002');
+
+        // 7. Admin 403 untuk Laporan Cashless (web & pdf)
+        $this->actingAs($this->admin)->get('/laporan/cashless')->assertStatus(403);
+        $this->actingAs($this->admin)->get('/laporan/cashless/pdf')->assertStatus(403);
+
+        // 8. Aturan Edit & Hapus:
+        // Admin boleh edit data hari ini di cabangnya (menambah/mengubah baris)
+        $resAdminEditToday = $this->actingAs($this->admin)->putJson("/transaksi/cashless/{$csAdmin->kode_trx_cs}", [
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'ket_cashless' => 'Cashless Hari Ini Admin Diubah',
+            'items' => [
+                [
+                    'merchant' => 'Merchant Admin Updated',
+                    'user_id_jne' => 'ADM_USR',
+                    'cnote_no' => 'ADM-ITEM-001', // Update baris sendiri tanpa bentrok unique
+                    'approved' => 'Y',
+                    'cnote_amount' => '60.000,00',
+                    'destination' => 'SUB10000',
+                    'services' => 'YES',
+                    'goods_val' => '120.000,00',
+                ],
+                [
+                    'merchant' => 'Merchant Admin 2',
+                    'user_id_jne' => 'ADM_USR2',
+                    'cnote_no' => 'ADM-ITEM-002',
+                    'approved' => 'N',
+                    'cnote_amount' => '40.000,00',
+                    'destination' => 'DPS10000',
+                    'services' => 'REG',
+                    'goods_val' => '80.000,00',
+                ],
+            ],
+        ]);
+        $resAdminEditToday->assertStatus(200);
+        $csAdmin->refresh();
+        $this->assertEquals(2, $csAdmin->jumlah_connote);
+        $this->assertEquals(100000.00, (float) $csAdmin->total_cnote_amount);
+        $this->assertEquals(200000.00, (float) $csAdmin->total_goods_val);
+        $this->assertEquals('Cashless Hari Ini Admin Diubah', $csAdmin->ket_cashless);
+
+        // Buat data tanggal kemarin di cabang CB-001
+        $yesterday = Carbon::now('Asia/Jakarta')->subDay();
+        $csYesterday = \App\Models\Cashless::create([
+            'kode_trx_cs' => 'CS-TEST-YEST01',
+            'tanggal_cashless' => $yesterday->format('Y-m-d'),
+            'id_cab' => 'CB-001',
+            'jumlah_connote' => 1,
+            'total_cnote_amount' => 100000,
+            'total_goods_val' => 50000,
+            'created_by' => $this->admin->id_user,
+        ]);
+        $csYesterday->created_at = $yesterday;
+        $csYesterday->save();
+
+        \App\Models\CashlessItem::create([
+            'kode_trx_cs' => 'CS-TEST-YEST01',
+            'merchant' => 'Yesterday Shop',
+            'user_id_jne' => 'YEST_USR',
+            'cnote_no' => 'YEST-001',
+            'approved' => 'Y',
+            'cnote_amount' => 100000,
+            'destination' => 'CGK10000',
+            'services' => 'REG',
+            'goods_val' => 50000,
+        ]);
+
+        // Admin DITOLAK (403) mengedit data lampau
+        $resAdminEditYesterday = $this->actingAs($this->admin)->putJson("/transaksi/cashless/{$csYesterday->kode_trx_cs}", [
+            'tanggal_cashless' => $yesterday->format('d-m-Y'),
+            'items' => [
+                [
+                    'merchant' => 'Yesterday Shop Edited',
+                    'user_id_jne' => 'YEST_USR',
+                    'cnote_no' => 'YEST-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '120.000,00',
+                    'destination' => 'CGK10000',
+                    'services' => 'REG',
+                    'goods_val' => '50.000,00',
+                ],
+            ],
+        ]);
+        $resAdminEditYesterday->assertStatus(403);
+
+        // Admin DITOLAK (403) menghapus cashless
+        $resAdminDelete = $this->actingAs($this->admin)->deleteJson("/transaksi/cashless/{$csAdmin->kode_trx_cs}");
+        $resAdminDelete->assertStatus(403);
+
+        // Owner BISA menghapus data lampau (dan cascade menghapus items)
+        $resOwnerDelete = $this->actingAs($this->owner)->deleteJson("/transaksi/cashless/{$csYesterday->kode_trx_cs}");
+        $resOwnerDelete->assertStatus(200);
+        $this->assertNull(\App\Models\Cashless::find('CS-TEST-YEST01'));
+        $this->assertEquals(0, \App\Models\CashlessItem::where('kode_trx_cs', 'CS-TEST-YEST01')->count());
+
+        // 9. Cek Index Transaksi Cashless menampilkan ringkasan dokumen 106.500,00 dan 725.500,00
+        $resOwnerIndex = $this->actingAs($this->owner)->get('/transaksi/cashless');
+        $resOwnerIndex->assertStatus(200);
+        $resOwnerIndex->assertSee('Dokumen 6 Connote Contoh');
+        $resOwnerIndex->assertSee('106.500,00');
+        $resOwnerIndex->assertSee('725.500,00');
+
+        // 10. Laporan Cashless (web & PDF) menampilkan kolom baru dan data lama tetap tampil
+        $oldCs = \App\Models\Cashless::create([
+            'kode_trx_cs' => 'CS-TEST-OLD01',
+            'tanggal_cashless' => Carbon::now()->format('Y-m-d'),
+            'id_cab' => 'CB-001',
+            'jumlah_connote' => 10,
+            'total_cnote_amount' => 300000,
+            'total_goods_val' => 500000,
+            'ket_cashless' => 'Arsip Lama 2025',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        $tglAwal = Carbon::now()->startOfMonth()->format('d-m-Y');
+        $tglAkhir = Carbon::now()->endOfMonth()->format('d-m-Y');
+
+        $resLaporan = $this->actingAs($this->owner)->get("/laporan/cashless?tanggal_awal={$tglAwal}&tanggal_akhir={$tglAkhir}&id_cab=all");
+        $resLaporan->assertStatus(200);
+        // Memeriksa kolom per connote
+        $resLaporan->assertSee('Shopee ID');
+        $resLaporan->assertSee('011234567801');
+        $resLaporan->assertSee('38.500,00'); // Salah satu nominal cnote
+        $resLaporan->assertSee('350.500,00'); // Salah satu goods val
+        $resLaporan->assertSee('(ringkasan)'); // Data lama tanpa item tampil sebagai ringkasan
+        $resLaporan->assertSee('Arsip Lama 2025');
+
+        // Unduh PDF Laporan Cashless
+        $resPdf = $this->actingAs($this->owner)->get("/laporan/cashless/pdf?tanggal_awal={$tglAwal}&tanggal_akhir={$tglAkhir}&id_cab=all");
+        $resPdf->assertStatus(200);
+        $this->assertEquals('application/pdf', $resPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', $resPdf->getContent());
+
+        // 11. Cashless TETAP tidak mengubah angka LabaBersihService maupun Dashboard
+        $service = new \App\Services\LabaBersihService();
+        $summary = $service->calculateDashboardSummary();
+        $this->assertArrayNotHasKey('total_cashless', $summary);
+        $this->assertArrayNotHasKey('total_cnote_amount', $summary);
+        $this->assertArrayNotHasKey('total_goods_val', $summary);
+
+        // Cleanup
+        $csSample->delete();
+        $csAdmin->delete();
+        $csOwner->delete();
+        $oldCs->delete();
+    }
+
+    // =========================================================================
+    // BAGIAN G & H: LAPORAN PENDAPATAN, GRAND PENDAPATAN & KONSISTENSI LABA
+    // =========================================================================
+    public function test_laporan_pendapatan_and_grand_pendapatan_configurations(): void
+    {
+        PackingList::whereIn('kode_trx_pl', ['PL-REV-01'])->delete();
+        Komisi::whereIn('kode_trx_cl', ['CL-REV-01'])->delete();
+        Operasional::whereIn('kode_trx_ops', ['OPS-REV-01'])->delete();
+
+        // Setup data pada September 2026
+        PackingList::create([
+            'kode_trx_pl' => 'PL-REV-01',
+            'no_pl_jne' => 'PL/17/2609000001',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-09-10',
+            'total' => 1000000,
+            'discount_charge' => 200000,
+            'e_voucher' => 0,
+            'grand_total' => 800000,
+            'jumlah_paket' => 10,
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Komisi::create([
+            'kode_trx_cl' => 'CL-REV-01',
+            'id_cab' => 'CB-001',
+            'tanggal_tf' => '2026-09-15',
+            'nominal' => 50000,
+            'ket_trx_cl' => 'Transfer Komisi September',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        Operasional::create([
+            'kode_trx_ops' => 'OPS-REV-01',
+            'id_cab' => 'CB-001',
+            'tanggal_trx_ops' => '2026-09-20',
+            'beban_ops_id' => 'OP-001',
+            'nominal' => 70000,
+            'ket_trx_ops' => 'Beban Operasional September',
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        $service = new \App\Services\LabaBersihService();
+
+        // 1. Kondisi include_komisi = false (default)
+        $pendDefault = $service->calculatePendapatanMonthly('2026-09-01', '2026-09-30', 'CB-001', 'discount_charge', false);
+        $labaDefault = $service->calculateMonthly('2026-09-01', '2026-09-30', 'CB-001', 'discount_charge', false);
+
+        // Komisi PL = 200.000, Transfer = 50.000, Grand Pendapatan = 200.000 (transfer komisi tidak menambah)
+        $this->assertEquals(200000, $pendDefault['totals']['total_komisi_pl']);
+        $this->assertEquals(50000, $pendDefault['totals']['total_transfer_komisi']);
+        $this->assertEquals(200000, $pendDefault['totals']['total_grand_pendapatan']);
+
+        // Konsistensi Laba Bersih: Grand Pendapatan (200.000) - Ops (70.000) = 130.000
+        $this->assertEquals(130000, $labaDefault['totals']['laba_bersih']);
+        $this->assertEquals(
+            $pendDefault['totals']['total_grand_pendapatan'] - $labaDefault['totals']['total_ops'],
+            $labaDefault['totals']['laba_bersih']
+        );
+
+        // 2. Kondisi include_komisi = true
+        $pendInc = $service->calculatePendapatanMonthly('2026-09-01', '2026-09-30', 'CB-001', 'discount_charge', true);
+        $labaInc = $service->calculateMonthly('2026-09-01', '2026-09-30', 'CB-001', 'discount_charge', true);
+
+        // Grand Pendapatan = Komisi PL (200.000) + Transfer Komisi (50.000) = 250.000
+        $this->assertEquals(250000, $pendInc['totals']['total_grand_pendapatan']);
+
+        // Konsistensi Laba Bersih: Grand Pendapatan (250.000) - Ops (70.000) = 180.000
+        $this->assertEquals(180000, $labaInc['totals']['laba_bersih']);
+        $this->assertEquals(
+            $pendInc['totals']['total_grand_pendapatan'] - $labaInc['totals']['total_ops'],
+            $labaInc['totals']['laba_bersih']
+        );
+
+        // 3. Hak akses route Laporan Pendapatan (Owner: 200, Admin: 403)
+        $this->actingAs($this->owner)->get('/laporan/pendapatan?tanggal_awal=01-09-2026&tanggal_akhir=30-09-2026&id_cab=CB-001')->assertStatus(200);
+        $this->actingAs($this->admin)->get('/laporan/pendapatan?tanggal_awal=01-09-2026&tanggal_akhir=30-09-2026&id_cab=CB-001')->assertStatus(403);
+
+        // 4. Download PDF Laporan Pendapatan
+        $resPdf = $this->actingAs($this->owner)->get('/laporan/pendapatan/pdf?tanggal_awal=01-09-2026&tanggal_akhir=30-09-2026&id_cab=CB-001');
+        $resPdf->assertStatus(200);
+        $this->assertEquals('application/pdf', $resPdf->headers->get('content-type'));
+
+        // Cleanup
+        PackingList::whereIn('kode_trx_pl', ['PL-REV-01'])->delete();
+        Komisi::whereIn('kode_trx_cl', ['CL-REV-01'])->delete();
+        Operasional::whereIn('kode_trx_ops', ['OPS-REV-01'])->delete();
     }
 }

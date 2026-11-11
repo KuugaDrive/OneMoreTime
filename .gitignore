@@ -21,3 +21,12 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+/tests/Fixtures/pdf/
+/test/Fixtures/pdf/
+/test/
+dist/
+/dist/
+.history/
+/.history/
+*.exe
+*.rar

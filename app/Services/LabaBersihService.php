@@ -11,6 +11,24 @@ use Illuminate\Support\Facades\DB;
 class LabaBersihService
 {
     /**
+     * Helper expression SQL untuk mengambil Tahun dan Bulan sesuai database driver
+     */
+    protected static function getDateExpressions(string $column): array
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            return [
+                "strftime('%Y', {$column})",
+                "CAST(strftime('%m', {$column}) AS INTEGER)"
+            ];
+        }
+
+        return [
+            "YEAR({$column})",
+            "MONTH({$column})"
+        ];
+    }
+
+    /**
      * Nama bulan Indonesia
      */
     public static function getIndonesianMonth(int $month): string
@@ -64,37 +82,41 @@ class LabaBersihService
         $includeKomisi = $cfg['include_komisi'];
 
         // 1. Agregasi Packing List
+        [$yearPlSql, $monthPlSql] = self::getDateExpressions('tanggal_pl');
+
         $plQuery = PackingList::select(
-            DB::raw('YEAR(tanggal_pl) as year'),
-            DB::raw('MONTH(tanggal_pl) as month'),
+            DB::raw("{$yearPlSql} as year"),
+            DB::raw("{$monthPlSql} as month"),
             DB::raw('SUM(discount_charge) as total_disc_charge'),
             DB::raw('SUM(grand_total) as total_grand_total')
-        )->whereBetween('tanggal_pl', [$startDate, $endDate]);
+        )->betweenTanggal('tanggal_pl', $startDate, $endDate);
 
         if (!empty($idCab) && $idCab !== 'all') {
             $plQuery->where('id_cab', $idCab);
         }
 
         $plMonthly = $plQuery
-            ->groupBy(DB::raw('YEAR(tanggal_pl)'), DB::raw('MONTH(tanggal_pl)'))
+            ->groupBy(DB::raw($yearPlSql), DB::raw($monthPlSql))
             ->get()
             ->keyBy(function ($item) {
                 return sprintf('%04d-%02d', $item->year, $item->month);
             });
 
         // 2. Agregasi Operasional
+        [$yearOpsSql, $monthOpsSql] = self::getDateExpressions('tanggal_trx_ops');
+
         $opsQuery = Operasional::select(
-            DB::raw('YEAR(tanggal_trx_ops) as year'),
-            DB::raw('MONTH(tanggal_trx_ops) as month'),
+            DB::raw("{$yearOpsSql} as year"),
+            DB::raw("{$monthOpsSql} as month"),
             DB::raw('SUM(nominal) as total_ops')
-        )->whereBetween('tanggal_trx_ops', [$startDate, $endDate]);
+        )->betweenTanggal('tanggal_trx_ops', $startDate, $endDate);
 
         if (!empty($idCab) && $idCab !== 'all') {
             $opsQuery->where('id_cab', $idCab);
         }
 
         $opsMonthly = $opsQuery
-            ->groupBy(DB::raw('YEAR(tanggal_trx_ops)'), DB::raw('MONTH(tanggal_trx_ops)'))
+            ->groupBy(DB::raw($yearOpsSql), DB::raw($monthOpsSql))
             ->get()
             ->keyBy(function ($item) {
                 return sprintf('%04d-%02d', $item->year, $item->month);
@@ -103,18 +125,20 @@ class LabaBersihService
         // 3. Agregasi Komisi Bulanan (jika diikutsertakan)
         $komisiMonthly = collect();
         if ($includeKomisi) {
+            [$yearTfSql, $monthTfSql] = self::getDateExpressions('tanggal_tf');
+
             $komisiQuery = Komisi::select(
-                DB::raw('YEAR(tanggal_tf) as year'),
-                DB::raw('MONTH(tanggal_tf) as month'),
+                DB::raw("{$yearTfSql} as year"),
+                DB::raw("{$monthTfSql} as month"),
                 DB::raw('SUM(nominal) as total_komisi')
-            )->whereBetween('tanggal_tf', [$startDate, $endDate]);
+            )->betweenTanggal('tanggal_tf', $startDate, $endDate);
 
             if (!empty($idCab) && $idCab !== 'all') {
                 $komisiQuery->where('id_cab', $idCab);
             }
 
             $komisiMonthly = $komisiQuery
-                ->groupBy(DB::raw('YEAR(tanggal_tf)'), DB::raw('MONTH(tanggal_tf)'))
+                ->groupBy(DB::raw($yearTfSql), DB::raw($monthTfSql))
                 ->get()
                 ->keyBy(function ($item) {
                     return sprintf('%04d-%02d', $item->year, $item->month);
@@ -147,11 +171,11 @@ class LabaBersihService
             // Tentukan pendapatan PL berdasarkan konfigurasi laba_basis
             $plRevenue = ($basis === 'grand_total') ? $grandTotal : $discCharge;
 
-            // Hitung laba bersih: Pendapatan PL - Operasional (+ Komisi jika true)
-            $labaBersih = $plRevenue - $opsVal;
-            if ($includeKomisi) {
-                $labaBersih += $komisiVal;
-            }
+            // Grand Pendapatan: Komisi PL + (Transfer Komisi Bulanan bila diikutsertakan)
+            $grandPendapatan = $plRevenue + ($includeKomisi ? $komisiVal : 0.0);
+
+            // Hitung laba bersih: Grand Pendapatan - Operasional
+            $labaBersih = $grandPendapatan - $opsVal;
 
             $rekaps[] = [
                 'year' => (int) $year,
@@ -162,6 +186,7 @@ class LabaBersihService
                 'total_grand_total' => $grandTotal,
                 'total_ops' => $opsVal,
                 'total_komisi' => $komisiVal,
+                'grand_pendapatan' => $grandPendapatan,
                 'laba_bersih' => $labaBersih,
                 'status' => $labaBersih >= 0 ? 'Surplus' : 'Defisit',
             ];
@@ -174,6 +199,8 @@ class LabaBersihService
             $sumLaba += $labaBersih;
         }
 
+        $sumGrandPendapatan = $sumPl + ($includeKomisi ? $sumKomisi : 0.0);
+
         return [
             'rekaps' => $rekaps,
             'totals' => [
@@ -182,10 +209,126 @@ class LabaBersihService
                 'total_grand_total' => $sumGt,
                 'total_ops' => $sumOps,
                 'total_komisi' => $sumKomisi,
+                'grand_pendapatan' => $sumGrandPendapatan,
                 'laba_bersih' => $sumLaba,
                 'status' => $sumLaba >= 0 ? 'Surplus' : 'Defisit',
             ],
             'config' => $cfg,
+        ];
+    }
+
+    /**
+     * Hitung rekap bulanan pendapatan untuk Laporan Pendapatan
+     */
+    public function calculatePendapatanMonthly(
+        string $startDate,
+        string $endDate,
+        ?string $idCab = null,
+        ?string $overrideBasis = null,
+        ?bool $overrideIncludeKomisi = null
+    ): array {
+        $cfg = self::getConfig($overrideBasis, $overrideIncludeKomisi);
+        $basis = $cfg['basis'];
+        $includeKomisi = $cfg['include_komisi'];
+
+        // 1. Agregasi Packing List (tanggal_pl inklusif)
+        [$yearPlSql, $monthPlSql] = self::getDateExpressions('tanggal_pl');
+
+        $plQuery = PackingList::select(
+            DB::raw("{$yearPlSql} as year"),
+            DB::raw("{$monthPlSql} as month"),
+            DB::raw('SUM(discount_charge) as total_disc_charge'),
+            DB::raw('SUM(grand_total) as total_grand_total')
+        )->betweenTanggal('tanggal_pl', $startDate, $endDate);
+
+        if (!empty($idCab) && $idCab !== 'all') {
+            $plQuery->where('id_cab', $idCab);
+        }
+
+        $plMonthly = $plQuery
+            ->groupBy(DB::raw($yearPlSql), DB::raw($monthPlSql))
+            ->get()
+            ->keyBy(function ($item) {
+                return sprintf('%04d-%02d', $item->year, $item->month);
+            });
+
+        // 2. Agregasi Komisi Bulanan (tanggal_tf inklusif)
+        [$yearTfSql, $monthTfSql] = self::getDateExpressions('tanggal_tf');
+
+        $komisiQuery = Komisi::select(
+            DB::raw("{$yearTfSql} as year"),
+            DB::raw("{$monthTfSql} as month"),
+            DB::raw('SUM(nominal) as total_komisi')
+        )->betweenTanggal('tanggal_tf', $startDate, $endDate);
+
+        if (!empty($idCab) && $idCab !== 'all') {
+            $komisiQuery->where('id_cab', $idCab);
+        }
+
+        $komisiMonthly = $komisiQuery
+            ->groupBy(DB::raw($yearTfSql), DB::raw($monthTfSql))
+            ->get()
+            ->keyBy(function ($item) {
+                return sprintf('%04d-%02d', $item->year, $item->month);
+            });
+
+        // Gabungkan seluruh bulan unik dari PL dan Komisi
+        $allMonths = $plMonthly->keys()
+            ->merge($komisiMonthly->keys())
+            ->unique()
+            ->sort()
+            ->values();
+
+        $rekaps = [];
+        $sumPl = 0.0;
+        $sumKomisi = 0.0;
+        $sumGrand = 0.0;
+
+        foreach ($allMonths as $ym) {
+            [$year, $month] = explode('-', $ym);
+            $discCharge = (float) ($plMonthly->get($ym)->total_disc_charge ?? 0);
+            $grandTotal = (float) ($plMonthly->get($ym)->total_grand_total ?? 0);
+            $komisiVal = (float) ($komisiMonthly->get($ym)->total_komisi ?? 0);
+
+            $plRevenue = ($basis === 'grand_total') ? $grandTotal : $discCharge;
+            $grandPendapatan = $plRevenue + ($includeKomisi ? $komisiVal : 0.0);
+
+            $rekaps[] = [
+                'year' => (int) $year,
+                'month' => (int) $month,
+                'bulan_tahun' => self::getIndonesianMonth((int) $month) . ' ' . $year,
+                'komisi_pl' => $plRevenue,
+                'total_disc_charge' => $discCharge,
+                'total_grand_total' => $grandTotal,
+                'transfer_komisi' => $komisiVal,
+                'grand_pendapatan' => $grandPendapatan,
+            ];
+
+            $sumPl += $plRevenue;
+            $sumKomisi += $komisiVal;
+            $sumGrand += $grandPendapatan;
+        }
+
+        $rumusPendapatan = ($basis === 'grand_total')
+            ? 'Grand Pendapatan = Grand Total PL'
+            : 'Grand Pendapatan = Komisi PL (Discount Charge)';
+
+        if ($includeKomisi) {
+            $rumusPendapatan .= ' + Transfer Komisi Bulanan (Opsi Komisi Bulanan: AKTIF)';
+        } else {
+            $rumusPendapatan .= ' (Opsi Komisi Bulanan: NONAKTIF; Transfer Komisi Bulanan tidak menambah pendapatan)';
+        }
+
+        return [
+            'rekaps' => $rekaps,
+            'totals' => [
+                'total_komisi_pl' => $sumPl,
+                'total_transfer_komisi' => $sumKomisi,
+                'total_grand_pendapatan' => $sumGrand,
+            ],
+            'config' => array_merge($cfg, [
+                'rumus_pendapatan' => $rumusPendapatan,
+            ]),
         ];
     }
 
@@ -214,17 +357,15 @@ class LabaBersihService
         $totalKomisi = (float) (clone $komisiQuery)->sum('nominal');
 
         $plRevenue = ($basis === 'grand_total') ? $totalGrandTotal : $totalDiscCharge;
-
-        $labaBersih = $plRevenue - $totalOps;
-        if ($includeKomisi) {
-            $labaBersih += $totalKomisi;
-        }
+        $grandPendapatan = $plRevenue + ($includeKomisi ? $totalKomisi : 0.0);
+        $labaBersih = $grandPendapatan - $totalOps;
 
         return [
             'total_komisi_pl' => $totalDiscCharge,
             'total_grand_total_pl' => $totalGrandTotal,
             'total_operasional' => $totalOps,
             'total_komisi' => $totalKomisi,
+            'grand_pendapatan' => $grandPendapatan,
             'laba_bersih' => $labaBersih,
             'total_paket' => (int) (clone $plQuery)->sum('jumlah_paket'),
             'total_trx_pl' => (clone $plQuery)->count(),
@@ -251,11 +392,8 @@ class LabaBersihService
             $komisiSum = (float) Komisi::where('id_cab', $cab->id_cab)->sum('nominal');
 
             $plRevenue = ($basis === 'grand_total') ? $grandTotal : $discCharge;
-
-            $labaBersih = $plRevenue - $opsSum;
-            if ($includeKomisi) {
-                $labaBersih += $komisiSum;
-            }
+            $grandPendapatan = $plRevenue + ($includeKomisi ? $komisiSum : 0.0);
+            $labaBersih = $grandPendapatan - $opsSum;
 
             return [
                 'id_cab' => $cab->id_cab,
@@ -263,9 +401,10 @@ class LabaBersihService
                 'total_komisi_pl' => $discCharge,
                 'total_grand_total_pl' => $grandTotal,
                 'total_pl' => $plRevenue,
+                'grand_pendapatan' => $grandPendapatan,
                 'total_ops' => $opsSum,
                 'laba_bersih' => $labaBersih,
             ];
         })->toArray();
     }
-}
+}   

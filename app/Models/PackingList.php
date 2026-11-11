@@ -2,15 +2,20 @@
 
 namespace App\Models;
 
+use App\Traits\FilterTanggal;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PackingList extends Model
 {
+    use FilterTanggal;
+
     protected $table = 'packing_lists';
     protected $primaryKey = 'kode_trx_pl';
     public $incrementing = false;
     protected $keyType = 'string';
+    protected $dateColumn = 'tanggal_pl';
 
     protected $fillable = [
         'kode_trx_pl',
@@ -35,9 +40,14 @@ class PackingList extends Model
         'jumlah_paket' => 'integer',
     ];
 
+    public function setTanggalPlAttribute($value)
+    {
+        $this->attributes['tanggal_pl'] = $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
     public function cabang(): BelongsTo
     {
-        return $this->belongsTo(Cabang::class, 'id_cab', 'id_cab');
+        return $this->belongsTo(Cabang::class, 'id_cab', 'id_cab')->withTrashed();
     }
 
     public function getNamaCabangAttribute(): string

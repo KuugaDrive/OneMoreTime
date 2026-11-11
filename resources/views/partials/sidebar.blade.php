@@ -71,6 +71,12 @@
                     <span>Packing List</span>
                 </a>
             </li>
+            <li class="sidebar-nav-item">
+                <a href="{{ route('transaksi.cashless') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.cashless') ? 'active' : '' }}">
+                    <i class="bi bi-credit-card-2-front"></i>
+                    <span>Transaksi Cashless</span>
+                </a>
+            </li>
 
             @if(auth()->check() && auth()->user()->isOwner())
                 <li class="sidebar-nav-item">
@@ -116,6 +122,18 @@
                     <a href="{{ route('laporan.komisi') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.komisi') ? 'active' : '' }}">
                         <i class="bi bi-journal-check"></i>
                         <span>Laporan Komisi</span>
+                    </a>
+                </li>
+                <li class="sidebar-nav-item">
+                    <a href="{{ route('laporan.pendapatan') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.pendapatan') ? 'active' : '' }}">
+                        <i class="bi bi-wallet2"></i>
+                        <span>Laporan Pendapatan</span>
+                    </a>
+                </li>
+                <li class="sidebar-nav-item">
+                    <a href="{{ route('laporan.cashless') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.cashless') ? 'active' : '' }}">
+                        <i class="bi bi-archive"></i>
+                        <span>Laporan Cashless</span>
                     </a>
                 </li>
             </ul>

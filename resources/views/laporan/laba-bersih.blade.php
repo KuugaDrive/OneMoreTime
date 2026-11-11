@@ -89,7 +89,7 @@
                     <td class="text-end tabular-nums">Rp {{ number_format($row['total_pl'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums text-secondary">Rp {{ number_format($row['total_ops'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-semibold {{ $row['laba_bersih'] >= 0 ? 'text-success' : 'text-danger' }}">
-                        Rp {{ number_format($row['laba_bersih'], 2, ',', '.') }}
+                        {{ $row['laba_bersih'] >= 0 ? 'Rp ' . number_format($row['laba_bersih'], 2, ',', '.') : '(Rp ' . number_format(abs($row['laba_bersih']), 2, ',', '.') . ')' }}
                     </td>
                     <td class="text-center">
                         @if($row['laba_bersih'] >= 0)
@@ -111,7 +111,7 @@
                     <td class="text-end tabular-nums fw-semibold">Rp {{ number_format($sumPL, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($sumOps, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-bold {{ $sumLaba >= 0 ? 'text-success' : 'text-danger' }}">
-                        Rp {{ number_format($sumLaba, 2, ',', '.') }}
+                        {{ $sumLaba >= 0 ? 'Rp ' . number_format($sumLaba, 2, ',', '.') : '(Rp ' . number_format(abs($sumLaba), 2, ',', '.') . ')' }}
                     </td>
                     <td class="text-center fw-semibold {{ $sumLaba >= 0 ? 'text-success' : 'text-danger' }}">
                         {{ $sumLaba >= 0 ? 'Surplus' : 'Defisit' }}

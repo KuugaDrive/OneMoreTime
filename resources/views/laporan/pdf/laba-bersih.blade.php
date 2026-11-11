@@ -2,6 +2,7 @@
 
 @section('title', 'Laporan Laba Bersih - ' . $startDate . ' s/d ' . $endDate)
 @section('report-title', 'LAPORAN LABA BERSIH')
+@section('page-size', 'A4 landscape')
 
 @section('content')
 @php
@@ -30,7 +31,7 @@
             <td class="text-end">Rp {{ number_format($row['total_pl'], 2, ',', '.') }}</td>
             <td class="text-end">Rp {{ number_format($row['total_ops'], 2, ',', '.') }}</td>
             <td class="text-end fw-semibold {{ $row['laba_bersih'] >= 0 ? 'text-success' : 'text-danger' }}">
-                Rp {{ number_format($row['laba_bersih'], 2, ',', '.') }}
+                {{ $row['laba_bersih'] >= 0 ? 'Rp ' . number_format($row['laba_bersih'], 2, ',', '.') : '(Rp ' . number_format(abs($row['laba_bersih']), 2, ',', '.') . ')' }}
             </td>
             <td class="text-center">
                 @if($row['status'] === 'Surplus')
@@ -52,7 +53,7 @@
             <td class="text-end fw-bold">Rp {{ number_format($sumPl, 2, ',', '.') }}</td>
             <td class="text-end fw-bold">Rp {{ number_format($sumOps, 2, ',', '.') }}</td>
             <td class="text-end fw-bold {{ $sumLaba >= 0 ? 'text-success' : 'text-danger' }}">
-                Rp {{ number_format($sumLaba, 2, ',', '.') }}
+                {{ $sumLaba >= 0 ? 'Rp ' . number_format($sumLaba, 2, ',', '.') : '(Rp ' . number_format(abs($sumLaba), 2, ',', '.') . ')' }}
             </td>
             <td class="text-center fw-bold {{ $sumLaba >= 0 ? 'text-success' : 'text-danger' }}">
                 {{ $sumLaba >= 0 ? 'SURPLUS' : 'DEFISIT' }}

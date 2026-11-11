@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             PackingListSeeder::class,
             OperasionalSeeder::class,
             KomisiSeeder::class,
+            CashlessSeeder::class,
         ]);
     }
 }

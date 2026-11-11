@@ -77,12 +77,11 @@
                 <tr>
                     <th style="width: 45px;">No</th>
                     <th>Tanggal</th>
-                    <th>Kode Trx</th>
                     <th>No. PL JNE</th>
                     <th>Cabang</th>
                     <th class="text-end">Total Bruto</th>
-                    <th class="text-end">Disc Charge</th>
                     <th class="text-end">e-Voucher</th>
+                    <th class="text-end">Disc Charge</th>
                     <th class="text-end">Grand Total</th>
                     <th class="text-center">Paket</th>
                     <th>Keterangan</th>
@@ -93,40 +92,42 @@
                 <tr>
                     <td class="row-number text-secondary">{{ $index + 1 }}</td>
                     <td class="tabular-nums">{{ $row['tanggal_pl'] }}</td>
-                    <td><span class="font-monospace text-dark fw-medium">{{ $row['kode_trx_pl'] }}</span></td>
                     <td>
                         @if(!empty($row['no_pl_jne']))
-                            <span class="font-monospace text-secondary small">{{ $row['no_pl_jne'] }}</span>
+                            <span class="font-monospace text-dark fw-medium">{{ $row['no_pl_jne'] }}</span>
                         @else
-                            <span class="text-secondary">-</span>
+                            <span class="font-monospace text-secondary small">{{ $row['kode_trx_pl'] }}</span>
                         @endif
                     </td>
                     <td><span class="text-dark">{{ $row['nama_cabang'] }}</span></td>
                     <td class="text-end tabular-nums">Rp {{ number_format($row['total'], 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums text-secondary">Rp {{ number_format($row['discount_charge'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums text-secondary">Rp {{ number_format($row['e_voucher'] ?? 0, 2, ',', '.') }}</td>
+                    <td class="text-end tabular-nums text-secondary">Rp {{ number_format($row['discount_charge'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-medium text-dark">Rp {{ number_format($row['grand_total'], 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums">{{ $row['jumlah_paket'] }}</td>
-                    <td><span class="text-truncate d-inline-block text-secondary" style="max-width: 200px;">{{ $row['ket_trx_pl'] }}</span></td>
+                    <td><span class="text-truncate d-inline-block text-secondary" style="max-width: 200px;">{{ $row['ket_trx_pl'] ?? '-' }}</span></td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="11" class="text-center py-3 text-secondary">Tidak ada transaksi packing list pada rentang filter ini.</td>
+                    <td colspan="10" class="text-center py-3 text-secondary">Tidak ada transaksi packing list pada rentang filter ini.</td>
                 </tr>
                 @endforelse
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="5" class="text-end fw-semibold">TOTAL RINCIAN:</td>
+                    <td colspan="4" class="text-end fw-semibold">TOTAL RINCIAN:</td>
                     <td class="text-end tabular-nums fw-semibold">Rp {{ number_format($sumTotal, 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($sumDiscount, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($sumEVoucher, 2, ',', '.') }}</td>
+                    <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($sumDiscount, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-bold text-dark">Rp {{ number_format($sumGrandTotal, 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums fw-semibold">{{ $sumPaket }}</td>
                     <td></td>
                 </tr>
             </tfoot>
         </table>
+    </div>
+    <div class="card-footer bg-white border-top py-2 px-3">
+        <span class="text-secondary small">Rumus: <strong>Grand Total = Total - e-Voucher - Discount Charge</strong></span>
     </div>
 </div>
 
@@ -145,8 +146,8 @@
                     <th>Bulan - Tahun</th>
                     <th class="text-center">Jumlah Trx</th>
                     <th class="text-end">Total Bruto</th>
-                    <th class="text-end">Disc Charge</th>
                     <th class="text-end">e-Voucher</th>
+                    <th class="text-end">Disc Charge</th>
                     <th class="text-end">Grand Total</th>
                     <th class="text-center">Total Paket</th>
                 </tr>
@@ -158,8 +159,8 @@
                     <td class="fw-semibold text-dark">{{ $rk['bulan_tahun'] }}</td>
                     <td class="text-center tabular-nums">{{ $rk['jumlah_trx'] }} trx</td>
                     <td class="text-end tabular-nums">Rp {{ number_format($rk['total_bruto'] ?? 0, 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums text-secondary">Rp {{ number_format($rk['total_discount_charge'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums text-secondary">Rp {{ number_format($rk['total_e_voucher'] ?? 0, 2, ',', '.') }}</td>
+                    <td class="text-end tabular-nums text-secondary">Rp {{ number_format($rk['total_discount_charge'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-medium text-dark">Rp {{ number_format($rk['total_grand_total'], 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums">{{ $rk['total_paket'] }}</td>
                 </tr>
@@ -174,8 +175,8 @@
                     <td colspan="2" class="text-end fw-semibold">TOTAL REKAPITULASI:</td>
                     <td class="text-center tabular-nums fw-semibold">{{ array_sum(array_column($rekaps, 'jumlah_trx')) }} trx</td>
                     <td class="text-end tabular-nums fw-semibold">Rp {{ number_format(array_sum(array_column($rekaps, 'total_bruto')), 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format(array_sum(array_column($rekaps, 'total_discount_charge')), 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format(array_sum(array_column($rekaps, 'total_e_voucher')), 2, ',', '.') }}</td>
+                    <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format(array_sum(array_column($rekaps, 'total_discount_charge')), 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-bold text-dark">Rp {{ number_format(array_sum(array_column($rekaps, 'total_grand_total')), 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums fw-semibold">{{ array_sum(array_column($rekaps, 'total_paket')) }}</td>
                 </tr>

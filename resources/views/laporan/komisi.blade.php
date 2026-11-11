@@ -120,27 +120,16 @@
                     <th>Bulan-Tahun</th>
                     <th class="text-end">Komisi menurut sistem (Rp)</th>
                     <th class="text-end">Transfer masuk (Rp)</th>
-                    <th class="text-end">Selisih (Rp)</th>
+                    <th class="text-end">Grand Pendapatan (Rp)</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($rekaps as $rk)
-                @php
-                    $sel = (float) $rk['selisih'];
-                @endphp
                 <tr>
                     <td class="fw-semibold text-dark">{{ $rk['bulan_tahun'] }}</td>
                     <td class="text-end tabular-nums">Rp {{ number_format($rk['komisi_sistem'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-medium text-dark">Rp {{ number_format($rk['transfer_masuk'], 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums fw-semibold {{ $sel > 0.001 ? 'text-success' : ($sel < -0.001 ? 'text-danger' : 'text-secondary') }}">
-                        @if($sel > 0.001)
-                            + Rp {{ number_format($sel, 2, ',', '.') }}
-                        @elseif($sel < -0.001)
-                            - Rp {{ number_format(abs($sel), 2, ',', '.') }}
-                        @else
-                            Rp 0,00
-                        @endif
-                    </td>
+                    <td class="text-end tabular-nums fw-bold text-primary">Rp {{ number_format($rk['grand_pendapatan'], 2, ',', '.') }}</td>
                 </tr>
                 @empty
                 <tr>
@@ -152,27 +141,22 @@
                 @php
                     $totKomisi = array_sum(array_column($rekaps, 'komisi_sistem'));
                     $totTransfer = array_sum(array_column($rekaps, 'transfer_masuk'));
-                    $totSelisih = $totTransfer - $totKomisi;
+                    $totGrand = array_sum(array_column($rekaps, 'grand_pendapatan'));
                 @endphp
                 <tr>
                     <td class="text-end fw-semibold">TOTAL REKONSILIASI:</td>
                     <td class="text-end tabular-nums fw-semibold">Rp {{ number_format($totKomisi, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-semibold text-dark">Rp {{ number_format($totTransfer, 2, ',', '.') }}</td>
-                    <td class="text-end tabular-nums fw-bold {{ $totSelisih > 0.001 ? 'text-success' : ($totSelisih < -0.001 ? 'text-danger' : 'text-secondary') }}">
-                        @if($totSelisih > 0.001)
-                            + Rp {{ number_format($totSelisih, 2, ',', '.') }}
-                        @elseif($totSelisih < -0.001)
-                            - Rp {{ number_format(abs($totSelisih), 2, ',', '.') }}
-                        @else
-                            Rp 0,00
-                        @endif
-                    </td>
+                    <td class="text-end tabular-nums fw-bold text-primary">Rp {{ number_format($totGrand, 2, ',', '.') }}</td>
                 </tr>
             </tfoot>
         </table>
     </div>
     <div class="card-footer bg-white border-top py-2 px-3 text-secondary small" style="font-size: 12px;">
-        <div><strong>Catatan:</strong> Selisih = Transfer masuk - Komisi menurut sistem (Disc Charge Packing List). Selisih tidak ikut dihitung dalam Laba Bersih.</div>
+        <div><strong>Keterangan:</strong> Komisi menurut sistem = total Discount Charge Packing List. Transfer masuk = uang yang dicatat sebagai Komisi Bulanan.</div>
+        <div class="mt-1">
+            <strong>Grand Pendapatan:</strong> Komisi menurut sistem @if(config('laporan.laba_include_komisi_bulanan')) + Transfer masuk (Opsi Komisi Bulanan: AKTIF) @else (Opsi Komisi Bulanan: NONAKTIF; Transfer masuk tidak menambah pendapatan) @endif.
+        </div>
         @if(($lag ?? 0) > 0)
         <div class="mt-1 text-primary">Komisi menurut sistem dihitung dari Packing List {{ $lag }} bulan sebelumnya.</div>
         @endif

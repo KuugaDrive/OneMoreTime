@@ -2,15 +2,20 @@
 
 namespace App\Models;
 
+use App\Traits\FilterTanggal;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Komisi extends Model
 {
+    use FilterTanggal;
+
     protected $table = 'komisis';
     protected $primaryKey = 'kode_trx_cl';
     public $incrementing = false;
     protected $keyType = 'string';
+    protected $dateColumn = 'tanggal_tf';
 
     protected $fillable = [
         'kode_trx_cl',
@@ -26,9 +31,14 @@ class Komisi extends Model
         'nominal' => 'decimal:2',
     ];
 
+    public function setTanggalTfAttribute($value)
+    {
+        $this->attributes['tanggal_tf'] = $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
     public function cabang(): BelongsTo
     {
-        return $this->belongsTo(Cabang::class, 'id_cab', 'id_cab');
+        return $this->belongsTo(Cabang::class, 'id_cab', 'id_cab')->withTrashed();
     }
 
     public function getNamaCabangAttribute(): string

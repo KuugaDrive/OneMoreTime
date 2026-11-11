@@ -250,20 +250,19 @@ class MasterController extends Controller
     {
         $cabang = Cabang::findOrFail($id);
 
-        $hasUsers = $cabang->users()->exists();
-        if ($hasUsers) {
-            $msg = "Cabang {$cabang->nama_cabang} ({$id}) tidak dapat dihapus karena masih digunakan oleh data pengguna (Admin).";
-            return $request->wantsJson()
-                ? response()->json(['success' => false, 'message' => $msg], 422)
-                : back()->with('error', $msg);
-        }
+        // BAGIAN D.2: Cek user aktif (Owner/Admin dengan status Level 1) yang terikat ke cabang
+        $activeAdmins = User::where('id_cab', $id)
+            ->whereHas('status', function ($q) {
+                $q->where('level', 1);
+            })
+            ->get();
 
-        $hasTransactions = $cabang->packingLists()->exists()
-            || $cabang->operasionals()->exists()
-            || $cabang->komisis()->exists();
+        if ($activeAdmins->isNotEmpty()) {
+            $adminNames = $activeAdmins->map(function ($u) {
+                return $u->name ?: $u->username;
+            })->implode(', ');
 
-        if ($hasTransactions) {
-            $msg = "Cabang {$cabang->nama_cabang} ({$id}) tidak dapat dihapus karena masih digunakan dalam data transaksi.";
+            $msg = "Cabang masih dipakai oleh Admin: {$adminNames}. Pindahkan Admin tersebut terlebih dahulu.";
             return $request->wantsJson()
                 ? response()->json(['success' => false, 'message' => $msg], 422)
                 : back()->with('error', $msg);
