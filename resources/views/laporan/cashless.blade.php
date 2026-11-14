@@ -82,6 +82,7 @@
                     <th>Destination</th>
                     <th>Services</th>
                     <th class="text-end">Goods Val</th>
+                    <th>Nama File PDF</th>
                     <th>Keterangan</th>
                 </tr>
             </thead>
@@ -121,11 +122,20 @@
                     <td class="text-end tabular-nums text-secondary">
                         {{ $row['goods_val'] > 0 ? 'Rp ' . number_format($row['goods_val'], 2, ',', '.') : '-' }}
                     </td>
+                    <td>
+                        @if(!empty($row['nama_file_pdf']))
+                            <span class="font-monospace small text-truncate d-inline-block text-secondary" style="max-width: 130px;" title="{{ $row['nama_file_pdf'] }}" data-bs-toggle="tooltip">
+                                <i class="bi bi-file-earmark-pdf me-1 text-danger"></i>{{ $row['nama_file_pdf'] }}
+                            </span>
+                        @else
+                            <span class="text-muted small">-</span>
+                        @endif
+                    </td>
                     <td><span class="text-truncate d-inline-block text-secondary" style="max-width: 180px;">{{ $row['ket_cashless'] ?? '-' }}</span></td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="12" class="text-center py-3 text-secondary">Tidak ada data connote cashless pada rentang filter ini.</td>
+                    <td colspan="13" class="text-center py-3 text-secondary">Tidak ada data connote cashless pada rentang filter ini.</td>
                 </tr>
                 @endforelse
             </tbody>
@@ -135,6 +145,7 @@
                     <td class="text-end tabular-nums fw-bold text-primary">Rp {{ number_format($grandTotals['total_cnote_amount'] ?? 0, 2, ',', '.') }}</td>
                     <td colspan="2"></td>
                     <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($grandTotals['total_goods_val'] ?? 0, 2, ',', '.') }}</td>
+                    <td></td>
                     <td></td>
                 </tr>
             </tfoot>

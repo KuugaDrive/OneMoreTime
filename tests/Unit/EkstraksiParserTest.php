@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Http\Controllers\EkstraksiPdfController;
 use App\Models\Cabang;
 use App\Models\CashlessItem;
 use App\Models\PackingList;
@@ -263,5 +264,136 @@ class EkstraksiParserTest extends TestCase
 
         @unlink($tempNonPdf);
         @unlink($tempValidPdf);
+    }
+
+    // =========================================================================
+    // 4. UNIT TEST FIXTURE BARU & SANITASI NAMA FILE (BAGIAN F)
+    // =========================================================================
+
+    public function test_packing_list_fixture_pl_4626_exact_values(): void
+    {
+        $path = base_path('tests/Fixtures/teks/PL_4626.txt');
+        $this->assertFileExists($path);
+        $text = file_get_contents($path);
+
+        $hasil = $this->plParser->parse($text);
+        $this->assertTrue($hasil->isSuccess());
+        $data = $hasil->data;
+
+        $this->assertEquals('PL/17/2510004626', $data['no_pl_jne']);
+        $this->assertEquals('06-11-2026', $data['tanggal_pl']);
+        $this->assertEquals(31, $data['jumlah_paket']);
+        $this->assertEquals('1.431.000,00', $data['total']);
+        $this->assertEquals('270.445,10', $data['discount_charge']);
+        $this->assertEquals('0,00', $data['e_voucher']);
+        $this->assertEquals('1.160.554,90', $data['grand_total']);
+        $this->assertEquals('BASECLG', $data['user_name_jne']);
+        $this->assertNotEmpty($data['agent_name']);
+
+        // Pastikan cross-check baris connote (termasuk JTR23 komisi 10%) cocok persis
+        $this->assertEquals(1431000.00, $data['pembanding']['sum_line_total']);
+        $this->assertEquals(270445.10, $data['pembanding']['sum_commission_amount']);
+    }
+
+    public function test_packing_list_fixture_pl_4627_exact_values(): void
+    {
+        $path = base_path('tests/Fixtures/teks/PL_4627.txt');
+        $this->assertFileExists($path);
+        $text = file_get_contents($path);
+
+        $hasil = $this->plParser->parse($text);
+        $this->assertTrue($hasil->isSuccess());
+        $data = $hasil->data;
+
+        $this->assertEquals('PL/17/2510004627', $data['no_pl_jne']);
+        $this->assertEquals('07-11-2026', $data['tanggal_pl']);
+        $this->assertEquals(31, $data['jumlah_paket']);
+        $this->assertEquals('486.300,00', $data['total']);
+        $this->assertEquals('104.668,65', $data['discount_charge']);
+        $this->assertEquals('0,00', $data['e_voucher']);
+        $this->assertEquals('381.631,35', $data['grand_total']);
+        $this->assertEquals('BASECLG', $data['user_name_jne']);
+
+        // Komponen asuransi 5.300 pada baris 9 terhitung sehingga sum_line_total = 486.300,00
+        $this->assertEquals(486300.00, $data['pembanding']['sum_line_total']);
+    }
+
+    public function test_cashless_fixture_cl_061126_exact_values(): void
+    {
+        $path = base_path('tests/Fixtures/teks/CL_061126.txt');
+        $this->assertFileExists($path);
+        $text = file_get_contents($path);
+
+        $hasil = $this->csParser->parse($text);
+        $this->assertTrue($hasil->isSuccess());
+        $data = $hasil->data;
+
+        $this->assertEquals('06-11-2026', $data['tanggal_cashless']);
+        $this->assertCount(1, $data['items']);
+        $this->assertEquals(1, $data['ringkasan']['jumlah_connote']);
+        $this->assertEquals(13000.00, $data['ringkasan']['total_cnote_amount_raw']);
+        $this->assertEquals(195000.00, $data['ringkasan']['total_goods_val_raw']);
+        $this->assertEquals('13.000,00', $data['ringkasan']['total_cnote_amount']);
+        $this->assertEquals('195.000,00', $data['ringkasan']['total_goods_val']);
+        $this->assertNotEmpty($data['agent_name']);
+    }
+
+    public function test_cashless_fixture_cl_071126_multiline_unwrapping(): void
+    {
+        $path = base_path('tests/Fixtures/teks/CL_071126.txt');
+        $this->assertFileExists($path);
+        $text = file_get_contents($path);
+
+        $hasil = $this->csParser->parse($text);
+        $this->assertTrue($hasil->isSuccess());
+        $data = $hasil->data;
+
+        $this->assertEquals('07-11-2026', $data['tanggal_cashless']);
+        // Baris 8 PELANGGAN SAMARAN yang terpotong 2 baris tetap terurai sebagai 8 connote
+        $this->assertCount(8, $data['items']);
+        $this->assertEquals(8, $data['ringkasan']['jumlah_connote']);
+        $this->assertEquals(118000.00, $data['ringkasan']['total_cnote_amount_raw']);
+        $this->assertEquals(83300.00, $data['ringkasan']['total_goods_val_raw']);
+
+        // Verifikasi row 8 terurai dengan benar
+        $row8 = $data['items'][7];
+        $this->assertEquals('TG3588810964', $row8['cnote_no']);
+        $this->assertStringContainsString('PELANGGAN', $row8['merchant']);
+    }
+
+    public function test_sanitize_file_name_security_and_length(): void
+    {
+        // Path traversal
+        $this->assertEquals('laporan.pdf', EkstraksiPdfController::sanitizeFileName('../../laporan.pdf'));
+        $this->assertEquals('laporan.pdf', EkstraksiPdfController::sanitizeFileName('..\\..\\laporan.pdf'));
+
+        // Karakter terlarang diganti menjadi aman
+        $sanitized = EkstraksiPdfController::sanitizeFileName('lap:oran*pl?"test"<>|.pdf');
+        $this->assertStringNotContainsString(':', $sanitized);
+        $this->assertStringNotContainsString('*', $sanitized);
+        $this->assertStringNotContainsString('?', $sanitized);
+        $this->assertStringNotContainsString('<', $sanitized);
+        $this->assertStringNotContainsString('>', $sanitized);
+        $this->assertStringNotContainsString('|', $sanitized);
+        $this->assertStringEndsWith('.pdf', $sanitized);
+
+        // Nama file sangat panjang (> 255 karakter)
+        $veryLongName = str_repeat('a', 300) . '.pdf';
+        $truncated = EkstraksiPdfController::sanitizeFileName($veryLongName);
+        $this->assertLessThanOrEqual(255, strlen($truncated));
+        $this->assertStringEndsWith('.pdf', $truncated);
+    }
+
+    public function test_agent_name_extracted_on_pl_and_cashless(): void
+    {
+        $plHasil = $this->plParser->parse($this->plFixtureText);
+        $this->assertTrue($plHasil->isSuccess());
+        $this->assertNotNull($plHasil->data['agent_name']);
+        $this->assertEquals('GORDA RAYA', $plHasil->data['agent_name']);
+
+        $csHasil = $this->csParser->parse($this->csFixtureText);
+        $this->assertTrue($csHasil->isSuccess());
+        $this->assertNotNull($csHasil->data['agent_name']);
+        $this->assertEquals('GORDA RAYA', $csHasil->data['agent_name']);
     }
 }

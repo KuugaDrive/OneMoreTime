@@ -40,6 +40,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/packing-list/ekstrak-pdf', [EkstraksiPdfController::class, 'ekstrakPackingList'])
             ->middleware('throttle:20,1')
             ->name('packing-list.ekstrak-pdf');
+        Route::post('/packing-list/simpan-dari-pdf', [TransaksiController::class, 'simpanPackingListDariPdf'])
+            ->name('packing-list.simpan-dari-pdf');
         Route::put('/packing-list/{kode}', [TransaksiController::class, 'updatePackingList'])->name('packing-list.update');
         Route::delete('/packing-list/{kode}', [TransaksiController::class, 'destroyPackingList'])->name('packing-list.destroy');
 
@@ -49,6 +51,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/cashless/ekstrak-pdf', [EkstraksiPdfController::class, 'ekstrakCashless'])
             ->middleware('throttle:20,1')
             ->name('cashless.ekstrak-pdf');
+        Route::post('/cashless/simpan-dari-pdf', [TransaksiController::class, 'simpanCashlessDariPdf'])
+            ->name('cashless.simpan-dari-pdf');
         Route::put('/cashless/{kode}', [TransaksiController::class, 'updateCashless'])->name('cashless.update');
         Route::delete('/cashless/{kode}', [TransaksiController::class, 'destroyCashless'])->name('cashless.destroy');
     });

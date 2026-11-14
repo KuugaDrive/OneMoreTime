@@ -115,6 +115,7 @@ class LaporanController extends Controller
                     'e_voucher' => (float) $item->e_voucher,
                     'grand_total' => (float) $item->grand_total,
                     'jumlah_paket' => $item->jumlah_paket,
+                    'nama_file_pdf' => $item->nama_file_pdf,
                     'ket_trx_pl' => $item->ket_trx_pl,
                 ];
             })
@@ -517,6 +518,7 @@ class LaporanController extends Controller
                         'destination' => $it->destination,
                         'services' => $it->services,
                         'goods_val' => $gds,
+                        'nama_file_pdf' => $cs->nama_file_pdf,
                         'ket_cashless' => $cs->ket_cashless,
                         'is_summary' => false,
                     ];
@@ -544,6 +546,7 @@ class LaporanController extends Controller
                     'destination' => '-',
                     'services' => '-',
                     'goods_val' => $gds,
+                    'nama_file_pdf' => $cs->nama_file_pdf,
                     'ket_cashless' => ($cs->ket_cashless ? $cs->ket_cashless . ' ' : '') . '(ringkasan: ' . $cnt . ' connote)',
                     'is_summary' => true,
                     'jumlah_connote_summary' => $cnt,

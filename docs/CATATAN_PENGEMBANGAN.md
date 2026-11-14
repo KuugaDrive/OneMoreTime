@@ -15,7 +15,7 @@ Dokumen ini merangkum seluruh arsitektur data, alur bisnis, aturan hak akses, pe
 | **Interaktivitas UI** | Vanilla JavaScript, Flatpickr (Datepicker ID), Custom Smart Currency & Numeric Engine |
 | **Generator Dokumen** | Barryvdh Laravel DomPDF (Format Cetak Laporan Resmi A4 Landscape & Portrait, Font 10-11pt) |
 | **Keamanan & Otorisasi** | Session Auth, Role-Based Access Control (`role:owner` & `role:admin`), Laravel Policies (`PackingListPolicy`, `CashlessPolicy`, `OperasionalPolicy`, `KomisiPolicy`), Middleware `active`, CSRF Protection |
-| **Pengujian Otomatis** | PHPUnit Feature & Unit Test Suite (**53 Test Cases, 386 Assertions - 100% PASS**) |
+| **Pengujian Otomatis** | PHPUnit Feature & Unit Test Suite (**85 Test Cases, 691 Assertions - 100% PASS**) |
 
 ---
 
@@ -80,6 +80,9 @@ erDiagram
         decimal grand_total "total setoran ke JNE (total - disc - voucher)"
         int jumlah_paket "jumlah paket/koli"
         text ket_trx_pl "opsional/nullable"
+        string agent_name "nama agen JNE (opsional/nullable)"
+        string nama_file_pdf "nama berkas PDF sumber disanitasi (opsional/nullable)"
+        text catatan_ekstraksi "catatan/warning sistem saat ekstraksi PDF (opsional/nullable)"
         string created_by FK
     }
 
@@ -110,9 +113,16 @@ erDiagram
         decimal total_cnote_amount "jumlah Cnote Amount"
         decimal total_goods_val "jumlah Goods Val (opsional)"
         text ket_cashless "opsional"
+        string agent_name "nama agen JNE (opsional/nullable)"
+        string nama_file_pdf "nama berkas PDF sumber disanitasi (opsional/nullable)"
+        text catatan_ekstraksi "catatan/warning sistem saat ekstraksi PDF (opsional/nullable)"
         string created_by FK
     }
 ```
+
+> [!NOTE]
+> **Catatan Penamaan Kode "CL"**:  
+> CL kemungkinan berarti **CashLess** (dugaan pemilik usaha, belum dikonfirmasi oleh rujukan resmi JNE/pihak ketiga). Penamaan `kode_trx_cl` dan `ket_trx_cl` serta awalan `CL-` pada tabel `komisis` tetap dipertahankan murni demi stabilitas arsitektur kode dan backward compatibility.
 
 ---
 
@@ -156,15 +166,31 @@ erDiagram
 
 ---
 
+### C. Alur Penginputan Transaksi: Owner vs Admin (Admin PDF-Only)
+
+| Aspek / Fitur | Alur Owner (Pemilik) | Alur Admin (Staf Cabang) |
+| :--- | :--- | :--- |
+| **Metode Input** | Manual form biasa **DAN** Ekstraksi berkas PDF | **HANYA lewat Ekstraksi berkas PDF** (form manual disembunyikan total) |
+| **Pilihan Cabang saat PDF** | Dropdown cabang **TIDAK dipilih otomatis** (wajib dipilih manual oleh Owner) | Otomatis terikat ke cabang akun Admin (terkunci di backend) |
+| **Peringatan Ekstraksi** | Amber alert persisten menampilkan `User Name` dan `Agent Name` hasil PDF | Amber alert menampilkan `User Name` dan catatan peringatan |
+| **Kerahasiaan Agent Name** | Menampilkan kolom `Agent Name` di form, modal edit, dan tabel data | **Sama sekali TIDAK dirender ke HTML/DOM** Admin |
+| **Penyimpanan Transaksi** | Submit standar form (`POST /transaksi/packing-list`) | Token berbasis cache (`token_ttl_menit`) via `POST /transaksi/packing-list/simpan-dari-pdf` |
+| **Kondisi Blokir Simpan** | Validasi standar backend | Diblokir jika: error parsing PDF, No. PL/connote duplikat, atau User Name milik cabang lain |
+| **Peringatan Non-Blocking** | Tampil di UI sebagai panduan | Otomatis disimpan ke kolom `catatan_ekstraksi` untuk audit Owner |
+| **Edit & Hapus Transaksi** | Diizinkan bebas kapan saja (seluruh cabang) | **Ditolak total (403)**; tombol ditiadakan (status "Terkunci") |
+| **Filter Tabel Transaksi** | Lengkap, termasuk filter *"Hanya yang ada catatan"* | Filter tanggal dan pencarian nomor dokumen |
+
+---
+
 ## 5. Aturan Izin Edit & Hapus Transaksi (Laravel Policies)
 
-Sistem menggunakan Laravel Policies (`PackingListPolicy`, `CashlessPolicy`, `OperasionalPolicy`, `KomisiPolicy`) dengan timezone `Asia/Jakarta`:
+Sistem menggunakan Laravel Policies (`PackingListPolicy`, `CashlessPolicy`, `OperasionalPolicy`, `KomisiPolicy`) dengan otorisasi berbasis peran:
 
 | Modul Transaksi | Aksi | Hak Akses Owner | Hak Akses Admin | Pesan Error Otorisasi (403) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Packing List** | **Edit (PUT)** | Bebas kapan saja, seluruh cabang | **Hanya hari ini** (WIB) & hanya cabangnya | *"Packing List hanya dapat diubah pada hari yang sama saat dibuat. Hubungi Owner."* |
+| **Packing List** | **Edit (PUT)** | Bebas kapan saja, seluruh cabang | **Ditolak total** (aturan edit hari ini dicabut) | *"Anda tidak berwenang melakukan aksi ini."* |
 | **Packing List** | **Hapus (DELETE)** | Diizinkan | **Ditolak total** | *"Anda tidak berwenang melakukan aksi ini."* |
-| **Transaksi Cashless** | **Edit (PUT)** | Bebas kapan saja, seluruh cabang | **Hanya hari ini** (WIB) & hanya cabangnya | *"Transaksi Cashless hanya dapat diubah pada hari yang sama saat dibuat. Hubungi Owner."* |
+| **Transaksi Cashless** | **Edit (PUT)** | Bebas kapan saja, seluruh cabang | **Ditolak total** (aturan edit hari ini dicabut) | *"Anda tidak berwenang melakukan aksi ini."* |
 | **Transaksi Cashless** | **Hapus (DELETE)** | Diizinkan | **Ditolak total** | *"Anda tidak berwenang melakukan aksi ini."* |
 | **Operasional** | **Edit / Hapus** | Diizinkan bebas kapan saja | Ditolak total (403) | *"Anda tidak berwenang melakukan aksi ini."* |
 | **Komisi Bulanan** | **Edit / Hapus** | Diizinkan bebas kapan saja | Ditolak total (403) | *"Anda tidak berwenang melakukan aksi ini."* |
@@ -263,9 +289,9 @@ Pemilik dapat memantau akumulasi uang masuk operasional agen melalui modul **Lap
 
 ---
 
-## 11. Tiga Pertanyaan Konfirmasi Keputusan Pemilik (Owner Checkpoints)
+## 11. Pertanyaan Konfirmasi Keputusan Pemilik (Owner Checkpoints)
 
-Berikut 3 pertanyaan strategis yang dicatat untuk dikonfirmasikan kepada pemilik:
+Berikut pertanyaan strategis yang dicatat untuk dikonfirmasikan kepada pemilik:
 
 1. **Komisi Transaksi Cashless**:
    *Saat ini transaksi Cashless disimpan murni sebagai arsip dan tidak dihitung ke pendapatan/laba. Apakah di masa mendatang transaksi cashless dari dokumen JNE akan mendapatkan persentase komisi tertentu dari kantor pusat, dan jika ya, berapa persentase atau rumus komisinya?*
@@ -276,39 +302,53 @@ Berikut 3 pertanyaan strategis yang dicatat untuk dikonfirmasikan kepada pemilik
 3. **Status Approved pada Dokumen Cashless**:
    *Pada lembar dokumen Cashless JNE terdapat connote dengan status tertentu / Approved. Apakah sistem perlu menambahkan pencatatan status per-connote atau pemilahan total approved vs non-approved untuk keperluan audit rekonsiliasi lanjutan?*
 
+4. **Korelasi Transfer Komisi Bulanan dengan Paket Cashless**:
+   *Apakah transfer Komisi Bulanan adalah komisi untuk paket cashless? (Belum ada konfirmasi resmi dari kantor pusat/pihak ketiga).*
+
 ---
 
 ## 12. Fitur Ekstraksi PDF Otomatis (Packing List & Cashless)
 
 ### A. Prinsip & Alur Kerja
 Fitur ekstraksi PDF dirancang khusus untuk mempermudah dan mempercepat input kasir/operator tanpa jalan pintas atau bypass keamanan data:
-1. **Ekstraksi HANYA Mengisi Form**: Dokumen PDF tidak pernah disimpan secara otomatis ke database.
+1. **Ekstraksi HANYA Mengisi Form / Preview**: Dokumen PDF tidak pernah disimpan secara otomatis ke database. Berkas PDF tidak disimpan ke storage persisten.
 2. **File PDF Bersifat Sementara**: File diunggah ke memori/direktori temporer sistem, dibaca teksnya oleh parser, lalu langsung dibuang tanpa meninggalkan berkas apa pun di storage aplikasi. Isi PDF atau data pelanggan tidak pernah dicatat ke sistem log.
-3. **Pemeriksaan Operator**: Setelah form terisi, operator memeriksa ulang nilai yang diekstrak, mengoreksi bila ada peringatan, lalu menekan tombol **Simpan Transaksi**.
+3. **Pembedaan Alur Kerja**:
+   - **Owner**: Form manual tetap ada, PDF mengisi form, dropdown cabang tidak otomatis dipilih, alert amber menampilkan User Name & Agent Name, bebas edit dan simpan.
+   - **Admin**: Form manual disembunyikan total (PDF-Only), preview read-only (tanpa Agent Name di HTML/DOM), penyimpanan wajib melewati token berbasis server cache, tombol edit/hapus ditiadakan ("Terkunci").
 4. **Validasi & Policy Penuh**: Seluruh validasi backend, perhitungan ulang Grand Total, pencegahan duplikasi, dan otorisasi role/cabang tetap berjalan 100% ketat saat data disimpan.
 5. **Pustaka Parser**: Menggunakan `smalot/pdfparser` (v2.13.1, PHP murni tanpa ekstensi C eksternal) yang terbukti membaca urutan kolom dan teks tabel dengan akurasi 100%.
 
-### B. Peta Ekstraksi Data PDF ke Form
+### B. Tiga Kolom Ekstraksi Tambahan
+Untuk mendukung auditibilitas dan verifikasi dokumen, ditambahkan 3 kolom baru pada tabel `packing_lists` dan `cashlesses`:
+1. `agent_name` (VARCHAR(100), NULLABLE): Nama agen yang tertera pada dokumen JNE (contoh: `GORDA RAYA`, `JNE AGEN BASE CLG`). Nilai ini bersifat sensitif dan hanya ditampilkan pada antarmuka Owner.
+2. `nama_file_pdf` (VARCHAR(255), NULLABLE): Nama file berkas PDF asli yang diunggah setelah melewati proses sanitasi keamanan (membersihkan path traversal dan karakter ilegal). Ditampilkan pada tabel transaksi dan laporan web.
+3. `catatan_ekstraksi` (TEXT, NULLABLE): Menyimpan seluruh peringatan atau catatan cross-check sistem saat ekstraksi PDF dilakukan (misalnya selisih kalkulasi, nama file pernah diunggah, connote kembar). Pada UI diberi penanda badge oranye `"Ada catatan"` dengan tooltip interaktif serta filter khusus di tabel Owner.
 
-#### 1. Transaksi Packing List (`PL_4621.pdf`)
-| Field Form | Sumber Teks PDF | Catatan / Pemrosesan |
+### C. Peta Ekstraksi Data PDF ke Form
+
+#### 1. Transaksi Packing List (`PL_4621.pdf`, `PL_4626.pdf`, `PL_4627.pdf`)
+| Field Form / DB | Sumber Teks PDF | Catatan / Pemrosesan |
 | :--- | :--- | :--- |
 | `no_pl_jne` | `Packing List # : PL/17/2510004621` | Dipecah menjadi kode prefix (`17`) dan nomor urut 10 digit (`2510004621`). Kode prefix tidak diasumsikan statis. |
-| `tanggal_pl` | `Date : 31-OCT-2026` | Dikonversi dari format singkatan bulan Inggris ke `d-m-Y` (`31-10-2026`) untuk Flatpickr. |
-| `id_cab` | `User Name : BASECLG` | Dicocokkan ke `cabangs.user_name_jne`. Untuk Admin, cabang diproteksi otomatis ke cabang akunnya. |
-| `jumlah_paket` | Baris tabel connote utama | Dihitung dari baris connote tabel utama saja (20 baris). Connote Cancel / COD **tidak dihitung**. |
+| `tanggal_pl` | `Date : 31-OCT-2026` / `06-NOV-2026` | Dikonversi dari format singkatan bulan Inggris ke `d-m-Y` (`31-10-2026`) untuk Flatpickr. |
+| `agent_name` | `Agent Name : GORDA RAYA` / `JNE AGEN BASE CLG` | Dibaca dari header dokumen. Bersifat rahasia (hanya untuk Owner). |
+| `id_cab` | `User Name : BASECLG` | Dicocokkan ke `cabangs.user_name_jne`. Untuk Admin otomatis ke cabangnya. Untuk Owner dibiarkan kosong agar dipilih manual. |
+| `jumlah_paket` | Baris tabel connote utama | Dihitung dari baris connote tabel utama (1..N). Connote Cancel / COD **tidak dihitung**. |
 | `total` | Blok ringkasan akhir: `Total 436,000.00` | Nilai format desimal Inggris diparse dengan `NumberParser` dan diformat ke Rupiah Indonesia (`436.000,00`). |
 | `discount_charge` | Blok ringkasan akhir: `Disc Charge 94,876.35` | Diformat ke Rupiah Indonesia (`94.876,35`). |
 | `e_voucher` | Blok ringkasan akhir: `e-Voucher 0.00` | Diformat ke Rupiah Indonesia (`0,00`). |
-| `grand_total` | Formula otomatis: $\text{Total} - \text{e-Voucher} - \text{Disc Charge}$ | Dihitung ulang via JS & backend (`341.123,65`). Tercetak PDF disimpan sebagai data pembanding. |
-| `ket_trx_pl` | - | Sengaja **TIDAK DIISI** agar operator memberi catatan manual jika perlu. |
+| `grand_total` | Formula otomatis: $\text{Total} - \text{e-Voucher} - \text{Disc Charge}$ | Dihitung ulang via backend (`341.123,65`). Tercetak PDF disimpan sebagai data pembanding. |
+| `nama_file_pdf` | Nama berkas upload pengguna | Disanitasi (maksimal 255 karakter, ekstensi `.pdf`). |
+| `catatan_ekstraksi`| Akumulasi peringatan ekstraksi | Disimpan otomatis saat Admin/Owner menyimpan transaksi. |
 
-#### 2. Transaksi Cashless (`cl041126.pdf`)
-| Field Form | Sumber Teks PDF | Catatan / Pemrosesan |
+#### 2. Transaksi Cashless (`cl041126.pdf`, `CL_061126.pdf`, `CL_071126.pdf`)
+| Field Form / DB | Sumber Teks PDF | Catatan / Pemrosesan |
 | :--- | :--- | :--- |
 | `tanggal_cashless` | `Periode : 04-NOV-2026 s/d 04-NOV-2026` | Mengambil tanggal awal periode (`04-11-2026`). Peringatan bila periode rentang lebih dari 1 hari. |
-| `id_cab` | Kolom `User Id` (contoh: `BASECLG`) | Dicocokkan ke `cabangs.user_name_jne`. Admin diproteksi ke cabangnya. |
-| `merchant` | Teks antara no urut dan nomor HO | Menggunakan jangkar `HO-\d+-\d+`. Mendukung nama berspasi (contoh: `SHOPEE SELLER`, `AULIA ALGHIFARY`). |
+| `agent_name` | `Nama Agen: GORDA RAYA` / `JNE AGEN BASE CLG` | Dibaca dari header dokumen cashless. |
+| `id_cab` | Kolom `User Id` (contoh: `BASECLG`) | Dicocokkan ke `cabangs.user_name_jne`. |
+| `merchant` | Teks antara no urut dan nomor HO | Menggunakan jangkar `HO-\d+-\d+`. Mendukung nama berspasi dan baris terlipat (multiline unwrapping). |
 | `user_id_jne` | Kolom `User Id` | Contoh: `BASECLG`. |
 | `cnote_no` | Kolom `Cnote No.` | Contoh: `TG3582542741`, `CM27682810694`. |
 | `approved` | Kolom `Approved` | `Y` atau `N`. |
@@ -316,9 +356,27 @@ Fitur ekstraksi PDF dirancang khusus untuk mempermudah dan mempercepat input kas
 | `destination` | Kolom `Destination` | Kode tujuan (contoh: `BKI10039`, `MGL10107`). |
 | `services` | Kolom `Services` | Kode layanan (contoh: `REG23`, `CTC23`). |
 | `goods_val` | Kolom `Goods Val.` | Nilai barang (contoh: `299.000,00`, `500,00`). |
-| *Kolom Dikecualikan* | `HO No.`, `Created Date`, `QTY`, `Weight`, `No.` | **Sengaja TIDAK diambil dan TIDAK disimpan**. |
+| `nama_file_pdf` | Nama berkas upload pengguna | Disanitasi (maksimal 255 karakter). |
+| `catatan_ekstraksi`| Akumulasi peringatan ekstraksi | Disimpan otomatis ke header cashless. |
 
-### C. Daftar Pengecekan Silang & Peringatan (Amber Alerts)
+### D. Perbaikan Parser Jumlah Paket & Kasus Khusus Dokumen JNE
+Berdasarkan analisis 6 dokumen PDF nyata dari folder `KumpulanPDF/`, parser telah disempurnakan menangani kasus-kasus berikut:
+1. **Fleksibilitas Batasan Tabel Utama**: Menggunakan pola regex yang lebih lentur dalam mengidentifikasi batas awal baris connote tabel utama hingga batas akhir (sebelum baris ringkasan/footer), tanpa bergantung pada format header yang kaku.
+2. **Penanganan Baris Terlipat (Multiline Unwrapping)**: Pada dokumen Cashless (`CL_071126.pdf`), nama merchant yang panjang sering kali terlipat ke baris bawahnya sebelum nomor HO. Parser melakukan penggabungan baris (unwrapping) cerdas sebelum pemilahan token connote.
+3. **Variasi Tarif Komisi Non-22%**: Pada `PL_4626.pdf`, terdapat layanan kargo JTR23 dengan komisi agen 10% (bukan 22%). Parser tidak lagi memaksakan asumsi komisi seragam 22%, melainkan menjumlahkan nilai `Commission Amount` aktual dari masing-masing baris connote.
+4. **Komponen Asuransi / Nilai Tambahan**: Pada `PL_4627.pdf`, terdapat komponen premi asuransi (seperti Rp 5.300,00) yang tercakup dalam total baris. Parser mengakomodasi komponen ini sehingga total baris terhitung cocok dengan ringkasan `Total`.
+5. **Verifikasi Nomor Urut Baris 1..N**: Memeriksa kelengkapan nomor urut baris (1 sampai N) untuk memastikan tidak ada connote yang terlewat atau terpotong saat proses ekstraksi teks.
+6. **Deteksi Connote Kembar / Duplikat**: Mendeteksi connote yang berulang baik dalam satu berkas PDF yang sama maupun terhadap database historis.
+
+### E. Mekanisme Keamanan Simpan Admin (Token & Blocking Rules)
+1. **Token Cache Sekali Pakai**: Saat Admin mengunggah berkas PDF, backend menyimpan payload hasil ekstraksi ke server cache dengan kunci acak 64-karakter dan masa berlaku (TTL) 30 menit. Admin menyimpan transaksi via `POST /transaksi/packing-list/simpan-dari-pdf` atau `POST /transaksi/cashless/simpan-dari-pdf` dengan mengirimkan token tersebut. Setelah berhasil disimpan, token langsung dihapus dari cache (one-time use).
+2. **Kondisi Blokir Mutlak (Blocking Rules)**: Transaksi Admin dilarang keras disimpan jika:
+   - Terjadi kegagalan pembacaan struktur berkas PDF.
+   - Nomor PL JNE atau nomor connote sudah pernah tercatat di database (duplikasi).
+   - User Name JNE pada PDF terdaftar milik cabang lain (bukan cabang akun Admin).
+3. **Penyimpanan Catatan Non-Blocking**: Jika terdapat peringatan non-fatal (seperti perbedaan total atau nama berkas PDF yang pernah diunggah sebelumnya), transaksi tetap dapat disimpan dan peringatan tersebut otomatis dicatat pada kolom `catatan_ekstraksi`.
+
+### F. Daftar Pengecekan Silang & Peringatan (Amber Alerts)
 Pengecekan silang memunculkan peringatan informatif tanpa membatalkan proses ekstraksi (bukan error fatal):
 1. **Packing List**:
    - $\text{Total} - \text{Disc Charge} - \text{e-Voucher} \neq \text{Grand Total}$ pada PDF (selisih $> 0,01$).
@@ -329,6 +387,7 @@ Pengecekan silang memunculkan peringatan informatif tanpa membatalkan proses eks
    - User Name JNE tidak ditemukan di Master Cabang.
    - Cabang pada PDF berbeda dengan cabang akun Admin.
    - Dokumen memuat connote Cancel / COD yang tidak dihitung.
+   - Nama file PDF sudah pernah diunggah sebelumnya.
 2. **Cashless**:
    - $\sum(\text{Cnote Amount}) \neq$ total yang tercetak pada PDF.
    - $\sum(\text{Goods Val}) \neq$ total yang tercetak pada PDF.
@@ -336,6 +395,7 @@ Pengecekan silang memunculkan peringatan informatif tanpa membatalkan proses eks
    - Nomor connote sudah pernah tercatat sebelumnya di database (ditandai dengan flag duplikat dan tooltip).
    - Terdapat User Id yang berbeda-beda di dalam satu dokumen.
    - Baris connote yang tidak cocok pola dikembalikan sebagai teks peringatan (tidak dibuang diam-diam).
+   - Nama file PDF sudah pernah diunggah sebelumnya.
 
 ### D. Batasan & Pertanyaan Terbuka untuk Pemilik Usaha
 1. **Batasan Teknis**:
@@ -345,3 +405,50 @@ Pengecekan silang memunculkan peringatan informatif tanpa membatalkan proses eks
    - *(a) Apakah format dokumen Packing List dan Cashless bervariasi antar-agen atau antar-versi sistem JNE pusat?*
    - *(b) Apakah connote dengan status `Approved = N` pada lembar Cashless boleh disimpan ke sistem, ataukah harus dibuang/dilewati? (Saat ini sistem menyimpannya sebagai arsip sesuai dokumen fisik).*
    - *(c) Apakah field `jumlah_paket` pada Packing List sebaiknya selalu mengikuti jumlah baris connote atau akumulasi nilai Qty? (Saat ini sistem menggunakan jumlah baris connote).*
+
+---
+
+## VII. DEPLOYMENT VIA CLOUDFLARE TUNNEL & PENGATURAN PRODUKSI
+
+### A. Latar Belakang & Masalah Sebelumnya
+Saat aplikasi diakses melalui domain publik (`https://jne.f-fantasy.site`) via Cloudflare Tunnel:
+1. **Loop Redirect & Sesi Hilang (Login Balik ke Login)**: Koneksi dari daemon `cloudflared` ke aplikasi berjalan lewat HTTP lokal (`http://localhost:8000`). Karena proxy belum dipercaya (*untrusted proxy*), Laravel menganggap skema koneksi adalah HTTP, sehingga menghasilkan redirect `http://` dan cookie sesi tanpa atribut `Secure`. Peramban modern menolak mengirim cookie tidak aman ke origin HTTPS, memicu error 419 (*Page Expired*) dan redirect loop.
+2. **Tampilan Berantakan (Mixed Content)**: URL aset (`asset('css/app.css')`, `asset('js/app.js')`) dan action formulir di-generate dengan skema `http://`, yang diblokir oleh browser di halaman HTTPS.
+3. **Throttling Salah Sasaran**: Seluruh pengguna internet terbaca memiliki IP `127.0.0.1`, sehingga pembatasan rate limit login dan unggah PDF berlaku global untuk semua pengguna sekaligus.
+
+### B. Solusi yang Diterapkan di Sisi Aplikasi (Laravel 11)
+1. **Trusted Proxies (`bootstrap/app.php`)**:
+   - Mengaktifkan `$middleware->trustProxies(at: ...)` yang membaca `TRUSTED_PROXIES` dari environment (default `127.0.0.1,::1` untuk tunnel lokal, atau `*` bila server terisolasi penuh).
+   - Memastikan header `X-Forwarded-For`, `X-Forwarded-Proto`, dan `X-Forwarded-Host` dipercaya, sehingga IP pengunjung asli terbaca benar dan skema HTTPS terdeteksi.
+2. **Skema URL Dinamis (`app/Providers/AppServiceProvider.php`)**:
+   - Menambahkan pengondisian `URL::forceScheme('https')` khusus saat `APP_ENV=production` atau `APP_URL` menggunakan skema HTTPS dan diakses di luar localhost biasa. Akses lokal langsung (`http://localhost`) tetap berjalan normal tanpa gangguan SSL.
+3. **Konfigurasi Lingkungan Produksi (`.env.example` dan `.env`)**:
+   - `APP_URL=https://jne.f-fantasy.site`
+   - `APP_ENV=production`
+   - `APP_DEBUG=false`
+   - `SESSION_SECURE_COOKIE=true`
+   - `SESSION_SAME_SITE=lax`
+   - `SESSION_DOMAIN=null`
+   - `TRUSTED_PROXIES=127.0.0.1,::1`
+
+### C. Batas Upload & Ekstraksi PDF
+- Konfigurasi `config/ekstraksi.php`: `max_kb` bernilai 2048 KB (2MB).
+- Pengaturan PHP yang direkomendasikan untuk produksi:
+  - `upload_max_filesize = 10M`
+  - `post_max_size = 12M`
+  - `memory_limit = 256M`
+  - `max_execution_time = 120`
+- Template konfigurasi telah disediakan di `docs/deploy/php-tuning.ini`.
+
+### D. Rekomendasi Web Server (Transisi dari `php artisan serve`)
+`php artisan serve` berbasis PHP Built-in Server yang bersifat single-threaded dan rentan macet (*freeze*) saat ada banyak permintaan paralel atau saat mengeksekusi proses berat (seperti pembuatan PDF laporan DomPDF). Untuk pemakaian multi-pengguna yang andal:
+- **Rekomendasi Utama**: Beralih ke **Nginx + PHP-FPM** (konfigurasi contoh tersedia di `docs/deploy/nginx-jne.conf`) atau **Apache + PHP-FPM** (`docs/deploy/apache-jne.conf`).
+- Pastikan daemon `cloudflared` dipasang sebagai background service dengan auto-restart (`sudo cloudflared service install`, panduan di `docs/deploy/cloudflared-service-guide.md`).
+- Pastikan database MariaDB hanya mendengarkan loopback interface `127.0.0.1:3306` (terverifikasi aman, tidak terbuka ke publik).
+
+### E. Pengingat Keamanan Penting untuk Pemilik Usaha
+1. **Ganti Password Default Segera**: Kredensial bawaan seeder (`owner_utama` dan `admin_operasional`) wajib segera diganti melalui antarmuka atau database sebelum digunakan dalam operasional nyata.
+2. **Pastikan `APP_DEBUG=false`**: Mencegah kebocoran struktur kode, rincian database, dan environment variable pada halaman error.
+3. **Aktifkan Cloudflare Access (Zero Trust)**: Lindungi domain `jne.f-fantasy.site` dengan verifikasi email OTP di level Cloudflare sebelum mencapai web server lokal (panduan lengkap di `docs/DEPLOY_CLOUDFLARE.md`).
+4. **Backup Rutin Database**: Jalankan penjadwalan backup database MariaDB secara berkala (`mysqldump`) ke media penyimpanan terpisah yang aman.
+

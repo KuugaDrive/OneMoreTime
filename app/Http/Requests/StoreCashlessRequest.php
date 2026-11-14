@@ -33,6 +33,8 @@ class StoreCashlessRequest extends FormRequest
             'id_cab' => 'required|string|exists:cabangs,id_cab',
             'tanggal_cashless' => 'required',
             'ket_cashless' => 'nullable|string',
+            'agent_name' => 'nullable|string|max:100',
+            'nama_file_pdf' => 'nullable|string|max:255',
             'items' => 'required|array|min:1',
             'items.*.merchant' => 'required|string|max:100',
             'items.*.user_id_jne' => 'required|string|max:50',
@@ -122,6 +124,8 @@ class StoreCashlessRequest extends FormRequest
             'items.*.cnote_amount.required' => 'Kolom Cnote Amount wajib diisi.',
             'items.*.destination.required' => 'Kolom Destination wajib diisi.',
             'items.*.services.required' => 'Kolom Services wajib diisi.',
+            'agent_name.max' => 'Agent Name maksimal 100 karakter.',
+            'nama_file_pdf.max' => 'Nama File PDF maksimal 255 karakter.',
         ];
     }
 }

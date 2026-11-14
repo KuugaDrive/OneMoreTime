@@ -1,0 +1,11 @@
+Laporan Cashless
+Periode :06-NOV-2026 s/d 06-NOV-2026
+Merchant :All
+Marketplace:All
+Services :All
+Username :All Users
+Cust ID :10996700 - GORDA RAYA
+No. Merchant	HO No.	Created Date User Id Cnote No. Approved Cnote Amount Destination ServicesQTY Weight Goods Val.
+1SHOPEE SELLER HO-251-261106140354 06-11-2026 14:04 BASECLG CM48911149069 Y 13,000.00BDO10065 REG23 1 0 195,000.00
+        13,000.00     195,000.00
+         

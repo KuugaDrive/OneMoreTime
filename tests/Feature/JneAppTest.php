@@ -777,9 +777,7 @@ class JneAppTest extends TestCase
         // Admin terikat ke CB-001
         $this->assertEquals('CB-001', $this->admin->id_cab);
 
-        PackingList::where('kode_trx_pl', 'PL-ADM-FORCED')->delete();
-
-        // Admin mencoba mengirim id_cab CB-002
+        // BAGIAN D.1: Admin manual POST ke /transaksi/packing-list ditolak 403
         $response = $this->actingAs($this->admin)->post('/transaksi/packing-list', [
             'kode_trx_pl' => 'PL-ADM-FORCED',
             'no_pl_jne' => 'PL/17/2510009992',
@@ -791,14 +789,7 @@ class JneAppTest extends TestCase
             'jumlah_paket' => 3,
             'ket_trx_pl' => 'Test admin forced branch',
         ]);
-        $response->assertSessionHasNoErrors();
-
-        $saved = PackingList::where('kode_trx_pl', 'PL-ADM-FORCED')->first();
-        $this->assertNotNull($saved);
-        // Harus tersimpan ke cabang admin (CB-001), bukan CB-002
-        $this->assertEquals('CB-001', $saved->id_cab);
-
-        $saved->delete();
+        $response->assertStatus(403);
     }
 
     public function test_admin_only_sees_own_branch_transactions_in_index(): void
@@ -1089,10 +1080,8 @@ class JneAppTest extends TestCase
             'jumlah_paket' => 3,
             'ket_trx_pl' => 'Today PL Updated by Admin',
         ]);
-        $resEdit->assertStatus(200);
-
-        $pl->refresh();
-        $this->assertEquals(3, $pl->jumlah_paket);
+        // BAGIAN D.1 & D.2: Aturan lama "Admin boleh edit PL hari ini" DIHAPUS. Admin ditolak 403.
+        $resEdit->assertStatus(403);
 
         $pl->delete();
     }
@@ -1130,7 +1119,6 @@ class JneAppTest extends TestCase
             'ket_trx_pl' => 'Admin Trying to Edit Yesterday PL',
         ]);
         $resEdit->assertStatus(403);
-        $this->assertStringContainsString('Packing List hanya dapat diubah pada hari yang sama saat dibuat. Hubungi Owner.', $resEdit->json('message') ?? $resEdit->getContent());
 
         $pl->delete();
     }
@@ -1162,38 +1150,70 @@ class JneAppTest extends TestCase
 
     public function test_admin_rejected_403_on_operasional_and_komisi_edit_delete(): void
     {
+        $createdOps = false;
         $ops = Operasional::first();
-        $this->assertNotNull($ops);
+        if (!$ops) {
+            $ops = Operasional::create([
+                'kode_trx_ops' => 'OPS-TEST-403',
+                'id_cab' => 'CB-001',
+                'tanggal_trx_ops' => Carbon::now()->format('Y-m-d'),
+                'beban_ops_id' => BebanOps::first()?->id_ops ?? 'OP-001',
+                'nominal' => 100000,
+                'ket_trx_ops' => 'Test ops',
+                'created_by' => $this->owner->id_user,
+            ]);
+            $createdOps = true;
+        }
 
+        $createdKomisi = false;
         $komisi = Komisi::first();
-        $this->assertNotNull($komisi);
+        if (!$komisi) {
+            $komisi = Komisi::create([
+                'kode_trx_cl' => 'CL-TEST-403',
+                'id_cab' => 'CB-001',
+                'tanggal_tf' => Carbon::now()->format('Y-m-d'),
+                'nominal' => 150000,
+                'ket_trx_cl' => 'Test komisi',
+                'created_by' => $this->owner->id_user,
+            ]);
+            $createdKomisi = true;
+        }
 
-        // 1. Admin Edit Operasional -> 403
-        $resOpsEdit = $this->actingAs($this->admin)->putJson("/transaksi/operasional/{$ops->kode_trx_ops}", [
-            'id_cab' => 'CB-001',
-            'tanggal_trx_ops' => '05-11-2026',
-            'beban_ops' => 'Listrik & Air',
-            'nominal' => '100.000,00',
-            'ket_trx_ops' => 'Admin try edit ops',
-        ]);
-        $resOpsEdit->assertStatus(403);
+        try {
+            // 1. Admin Edit Operasional -> 403
+            $resOpsEdit = $this->actingAs($this->admin)->putJson("/transaksi/operasional/{$ops->kode_trx_ops}", [
+                'id_cab' => 'CB-001',
+                'tanggal_trx_ops' => '05-11-2026',
+                'beban_ops' => 'Listrik & Air',
+                'nominal' => '100.000,00',
+                'ket_trx_ops' => 'Admin try edit ops',
+            ]);
+            $resOpsEdit->assertStatus(403);
 
-        // 2. Admin Hapus Operasional -> 403
-        $resOpsDel = $this->actingAs($this->admin)->deleteJson("/transaksi/operasional/{$ops->kode_trx_ops}");
-        $resOpsDel->assertStatus(403);
+            // 2. Admin Hapus Operasional -> 403
+            $resOpsDel = $this->actingAs($this->admin)->deleteJson("/transaksi/operasional/{$ops->kode_trx_ops}");
+            $resOpsDel->assertStatus(403);
 
-        // 3. Admin Edit Komisi -> 403
-        $resKomEdit = $this->actingAs($this->admin)->putJson("/transaksi/komisi/{$komisi->kode_trx_cl}", [
-            'id_cab' => 'CB-001',
-            'tanggal_tf' => '05-11-2026',
-            'nominal' => '150.000,00',
-            'ket_trx_cl' => 'Admin try edit komisi',
-        ]);
-        $resKomEdit->assertStatus(403);
+            // 3. Admin Edit Komisi -> 403
+            $resKomEdit = $this->actingAs($this->admin)->putJson("/transaksi/komisi/{$komisi->kode_trx_cl}", [
+                'id_cab' => 'CB-001',
+                'tanggal_tf' => '05-11-2026',
+                'nominal' => '150.000,00',
+                'ket_trx_cl' => 'Admin try edit komisi',
+            ]);
+            $resKomEdit->assertStatus(403);
 
-        // 4. Admin Hapus Komisi -> 403
-        $resKomDel = $this->actingAs($this->admin)->deleteJson("/transaksi/komisi/{$komisi->kode_trx_cl}");
-        $resKomDel->assertStatus(403);
+            // 4. Admin Hapus Komisi -> 403
+            $resKomDel = $this->actingAs($this->admin)->deleteJson("/transaksi/komisi/{$komisi->kode_trx_cl}");
+            $resKomDel->assertStatus(403);
+        } finally {
+            if ($createdOps) {
+                $ops->delete();
+            }
+            if ($createdKomisi) {
+                $komisi->delete();
+            }
+        }
     }
 
     public function test_inclusive_date_filter_boundary_cases(): void
@@ -1698,7 +1718,7 @@ class JneAppTest extends TestCase
         $resDupDb->assertStatus(422);
         $resDupDb->assertJsonValidationErrors(['items.0.cnote_no']);
 
-        // 4. Admin hanya cabang akun: Admin menyimpan cashless dengan id_cab disengaja ke CB-002
+        // 4. Admin TIDAK BISA input manual (BAGIAN D.1): manual post ke /transaksi/cashless ditolak 403
         $resAdmin = $this->actingAs($this->admin)->postJson('/transaksi/cashless', [
             'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
             'id_cab' => 'CB-002', // Admin CB-001 mencoba kirim CB-002
@@ -1716,15 +1736,30 @@ class JneAppTest extends TestCase
                 ],
             ],
         ]);
-        $resAdmin->assertStatus(200);
+        $resAdmin->assertStatus(403);
 
-        $csAdminKode = $resAdmin->json('data.kode_trx_cs');
-        $csAdmin = \App\Models\Cashless::find($csAdminKode);
-        $this->assertNotNull($csAdmin);
-        $this->assertEquals('CB-001', $csAdmin->id_cab); // Dipaksa ke CB-001
-        $this->assertEquals(1, $csAdmin->jumlah_connote);
-        $this->assertEquals(50000.00, (float) $csAdmin->total_cnote_amount);
-        $this->assertEquals(100000.00, (float) $csAdmin->total_goods_val);
+        // Buat data transaksi cashless untuk cabang admin (CB-001)
+        $csAdmin = \App\Models\Cashless::create([
+            'kode_trx_cs' => 'CS-ADM-001',
+            'tanggal_cashless' => Carbon::now()->format('Y-m-d'),
+            'id_cab' => 'CB-001',
+            'jumlah_connote' => 1,
+            'total_cnote_amount' => 50000,
+            'total_goods_val' => 100000,
+            'ket_cashless' => 'Cashless Hari Ini Admin',
+            'created_by' => $this->admin->id_user,
+        ]);
+        \App\Models\CashlessItem::create([
+            'kode_trx_cs' => 'CS-ADM-001',
+            'merchant' => 'Merchant Admin',
+            'user_id_jne' => 'ADM_USR',
+            'cnote_no' => 'ADM-ITEM-001',
+            'approved' => 'Y',
+            'cnote_amount' => 50000,
+            'destination' => 'SUB10000',
+            'services' => 'REG',
+            'goods_val' => 100000,
+        ]);
 
         // 5. Owner input cashless di CB-002
         $resOwner = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
@@ -1761,8 +1796,8 @@ class JneAppTest extends TestCase
         $this->actingAs($this->admin)->get('/laporan/cashless')->assertStatus(403);
         $this->actingAs($this->admin)->get('/laporan/cashless/pdf')->assertStatus(403);
 
-        // 8. Aturan Edit & Hapus:
-        // Admin boleh edit data hari ini di cabangnya (menambah/mengubah baris)
+        // 8. Aturan Edit & Hapus (BAGIAN D.1 & D.2):
+        // Admin TIDAK BISA edit transaksi apa pun (ditolak 403)
         $resAdminEditToday = $this->actingAs($this->admin)->putJson("/transaksi/cashless/{$csAdmin->kode_trx_cs}", [
             'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
             'ket_cashless' => 'Cashless Hari Ini Admin Diubah',
@@ -1770,7 +1805,27 @@ class JneAppTest extends TestCase
                 [
                     'merchant' => 'Merchant Admin Updated',
                     'user_id_jne' => 'ADM_USR',
-                    'cnote_no' => 'ADM-ITEM-001', // Update baris sendiri tanpa bentrok unique
+                    'cnote_no' => 'ADM-ITEM-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '60.000,00',
+                    'destination' => 'SUB10000',
+                    'services' => 'YES',
+                    'goods_val' => '120.000,00',
+                ],
+            ],
+        ]);
+        $resAdminEditToday->assertStatus(403);
+
+        // Owner BISA mengedit data
+        $resOwnerEdit = $this->actingAs($this->owner)->putJson("/transaksi/cashless/{$csAdmin->kode_trx_cs}", [
+            'id_cab' => 'CB-001',
+            'tanggal_cashless' => Carbon::now()->format('d-m-Y'),
+            'ket_cashless' => 'Cashless Hari Ini Diubah Owner',
+            'items' => [
+                [
+                    'merchant' => 'Merchant Admin Updated',
+                    'user_id_jne' => 'ADM_USR',
+                    'cnote_no' => 'ADM-ITEM-001',
                     'approved' => 'Y',
                     'cnote_amount' => '60.000,00',
                     'destination' => 'SUB10000',
@@ -1789,12 +1844,12 @@ class JneAppTest extends TestCase
                 ],
             ],
         ]);
-        $resAdminEditToday->assertStatus(200);
+        $resOwnerEdit->assertStatus(200);
         $csAdmin->refresh();
         $this->assertEquals(2, $csAdmin->jumlah_connote);
         $this->assertEquals(100000.00, (float) $csAdmin->total_cnote_amount);
         $this->assertEquals(200000.00, (float) $csAdmin->total_goods_val);
-        $this->assertEquals('Cashless Hari Ini Admin Diubah', $csAdmin->ket_cashless);
+        $this->assertEquals('Cashless Hari Ini Diubah Owner', $csAdmin->ket_cashless);
 
         // Buat data tanggal kemarin di cabang CB-001
         $yesterday = Carbon::now('Asia/Jakarta')->subDay();

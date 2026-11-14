@@ -84,6 +84,7 @@
                     <th class="text-end">Disc Charge</th>
                     <th class="text-end">Grand Total</th>
                     <th class="text-center">Paket</th>
+                    <th>Nama File PDF</th>
                     <th>Keterangan</th>
                 </tr>
             </thead>
@@ -105,11 +106,20 @@
                     <td class="text-end tabular-nums text-secondary">Rp {{ number_format($row['discount_charge'], 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-medium text-dark">Rp {{ number_format($row['grand_total'], 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums">{{ $row['jumlah_paket'] }}</td>
+                    <td>
+                        @if(!empty($row['nama_file_pdf']))
+                            <span class="font-monospace small text-truncate d-inline-block text-secondary" style="max-width: 140px;" title="{{ $row['nama_file_pdf'] }}" data-bs-toggle="tooltip">
+                                <i class="bi bi-file-earmark-pdf me-1 text-danger"></i>{{ $row['nama_file_pdf'] }}
+                            </span>
+                        @else
+                            <span class="text-muted small">-</span>
+                        @endif
+                    </td>
                     <td><span class="text-truncate d-inline-block text-secondary" style="max-width: 200px;">{{ $row['ket_trx_pl'] ?? '-' }}</span></td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="10" class="text-center py-3 text-secondary">Tidak ada transaksi packing list pada rentang filter ini.</td>
+                    <td colspan="11" class="text-center py-3 text-secondary">Tidak ada transaksi packing list pada rentang filter ini.</td>
                 </tr>
                 @endforelse
             </tbody>
@@ -121,6 +131,7 @@
                     <td class="text-end tabular-nums fw-semibold text-secondary">Rp {{ number_format($sumDiscount, 2, ',', '.') }}</td>
                     <td class="text-end tabular-nums fw-bold text-dark">Rp {{ number_format($sumGrandTotal, 2, ',', '.') }}</td>
                     <td class="text-center tabular-nums fw-semibold">{{ $sumPaket }}</td>
+                    <td></td>
                     <td></td>
                 </tr>
             </tfoot>

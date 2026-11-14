@@ -5,7 +5,6 @@ namespace App\Policies;
 use App\Models\User;
 use App\Models\PackingList;
 use Illuminate\Auth\Access\Response;
-use Carbon\Carbon;
 
 class PackingListPolicy
 {
@@ -18,7 +17,7 @@ class PackingListPolicy
     }
 
     /**
-     * Boleh mengedit packing list
+     * Boleh mengedit packing list (Hanya Owner, Admin dilarang edit)
      */
     public function update(User $user, PackingList $pl): Response
     {
@@ -26,28 +25,11 @@ class PackingListPolicy
             return Response::allow();
         }
 
-        if ($user->isAdmin()) {
-            // Cek apakah cabang transaksi sesuai dengan cabang admin
-            if ($pl->id_cab !== $user->id_cab) {
-                return Response::deny('Anda tidak berwenang melakukan aksi ini.');
-            }
-
-            // Cek apakah dibuat hari ini di timezone Asia/Jakarta
-            $createdAt = $pl->created_at ? $pl->created_at->copy()->timezone('Asia/Jakarta') : Carbon::now('Asia/Jakarta');
-            $today = Carbon::now('Asia/Jakarta');
-
-            if ($createdAt->toDateString() !== $today->toDateString()) {
-                return Response::deny('Packing List hanya dapat diubah pada hari yang sama saat dibuat. Hubungi Owner.');
-            }
-
-            return Response::allow();
-        }
-
         return Response::deny('Anda tidak berwenang melakukan aksi ini.');
     }
 
     /**
-     * Boleh menghapus packing list
+     * Boleh menghapus packing list (Hanya Owner)
      */
     public function delete(User $user, PackingList $pl): Response
     {

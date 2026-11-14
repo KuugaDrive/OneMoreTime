@@ -77,6 +77,8 @@ class StorePackingListRequest extends FormRequest
             'e_voucher' => 'nullable',
             // BAGIAN C.2: Keterangan PL menjadi OPSIONAL (nullable)
             'ket_trx_pl' => 'nullable|string',
+            'agent_name' => 'nullable|string|max:100',
+            'nama_file_pdf' => 'nullable|string|max:255',
         ];
     }
 
@@ -138,6 +140,8 @@ class StorePackingListRequest extends FormRequest
             'jumlah_paket.min' => 'Jumlah paket tidak boleh negatif.',
             'total.required' => 'Total penjualan wajib diisi.',
             'discount_charge.required' => 'Discount charge wajib diisi.',
+            'agent_name.max' => 'Agent Name maksimal 100 karakter.',
+            'nama_file_pdf.max' => 'Nama File PDF maksimal 255 karakter.',
         ];
     }
 }

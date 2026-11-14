@@ -30,3 +30,7 @@ dist/
 /.history/
 *.exe
 *.rar
+KumpulanPDF/
+/KumpulanPDF/
+*.sql
+

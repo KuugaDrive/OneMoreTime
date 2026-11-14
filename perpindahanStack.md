@@ -68,7 +68,7 @@ Tabel berikut merangkum istilah resmi, kode singkatan, dan formula dalam sistem:
 | **PL** | `packing_lists` / `kode_trx_pl` | **Packing List**. Dokumen manifes harian tanda serah terima paket dari agen ke JNE. |
 | **No. PL JNE** | `no_pl_jne` | Nomor registrasi resmi yang tercetak pada dokumen fisik JNE (contoh: `PL/17/2510004621`). Wajib unik, opsional hanya pada data historis lama. |
 | **OPS** | `operasionals` / `kode_trx_ops` | **Biaya Operasional**. Catatan transaksi pengeluaran kas gerai untuk sewa, utilitas, gaji, dan kebutuhan operasional. |
-| **CL** | `komisis` / `kode_trx_cl` | **Catatan Komisi Bulanan**. Transaksi pencatatan transfer kas komisi dari JNE Pusat ke rekening pemilik agen (secara historis disingkat dari *Commission Ledger*). |
+| **CL** | `komisis` / `kode_trx_cl` | **Catatan Komisi Bulanan**. Transaksi pencatatan transfer kas komisi dari JNE Pusat ke rekening pemilik agen (secara historis disingkat dari *Commission Ledger*). **Catatan Penting**: CL kemungkinan berarti **CashLess** (dugaan pemilik usaha, belum dikonfirmasi oleh rujukan resmi JNE/pihak ketiga). Penamaan `kode_trx_cl` dan `ket_trx_cl` pada tabel komisis tetap dipertahankan. |
 | **Total** | `total` (DECIMAL 15,2) | **Total Penjualan Bruto**. Akumulasi tarif ongkos kirim kotor sebelum potongan apa pun yang dibayarkan pengirim paket. |
 | **Disc Charge** | `discount_charge` (DECIMAL 15,2) | **Discount Charge**. Komisi hak agen yang dipotong langsung saat penyetoran manifes ke JNE (bukan diskon ke konsumen). |
 | **e-Voucher** | `e-voucher` (DECIMAL 15,2) | Potongan promosi digital/voucher diskon JNE yang mengurangi nilai setoran tunai. Default `0.00`. |
@@ -209,6 +209,9 @@ CREATE TABLE `packing_lists` (
   `grand_total` decimal(15,2) NOT NULL,
   `jumlah_paket` int(10) unsigned NOT NULL,
   `ket_trx_pl` text DEFAULT NULL,
+  `agent_name` varchar(100) DEFAULT NULL,
+  `nama_file_pdf` varchar(255) DEFAULT NULL,
+  `catatan_ekstraksi` text DEFAULT NULL,
   `created_by` varchar(10) NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -269,6 +272,9 @@ CREATE TABLE `cashlesses` (
   `total_cnote_amount` decimal(15,2) NOT NULL,
   `total_goods_val` decimal(15,2) DEFAULT NULL,
   `ket_cashless` text DEFAULT NULL,
+  `agent_name` varchar(100) DEFAULT NULL,
+  `nama_file_pdf` varchar(255) DEFAULT NULL,
+  `catatan_ekstraksi` text DEFAULT NULL,
   `created_by` varchar(10) NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -358,6 +364,9 @@ erDiagram
         decimal grand_total
         int jumlah_paket
         text ket_trx_pl
+        varchar(100) agent_name
+        varchar(255) nama_file_pdf
+        text catatan_ekstraksi
         varchar(10) created_by FK
     }
     operasionals {
@@ -385,6 +394,9 @@ erDiagram
         decimal total_cnote_amount
         decimal total_goods_val
         text ket_cashless
+        varchar(100) agent_name
+        varchar(255) nama_file_pdf
+        text catatan_ekstraksi
         varchar(10) created_by FK
     }
     cashless_items {
@@ -454,12 +466,12 @@ Sistem membedakan izin akses secara mutlak antara Owner dan Admin.
 | **Master Beban Operasional (CRUD)** | Ya | Ditolak (403) |
 | **Master Status Akun (CRUD)** | Ya | Ditolak (403) |
 | **Transaksi Packing List - View / List** | Ya (Semua Cabang) | Ya (Hanya Cabang Sendiri) |
-| **Transaksi Packing List - Create** | Ya (Bebas Cabang) | Ya (Otomatis Cabang Sendiri) |
-| **Transaksi Packing List - Edit** | Ya (Kapan Saja) | Terbatas (Hari Ini Saja, Cabang Sendiri) |
+| **Transaksi Packing List - Create** | Ya (Manual & PDF) | Ya (HANYA via Ekstraksi PDF) |
+| **Transaksi Packing List - Edit** | Ya (Kapan Saja) | Ditolak (403, Tidak Boleh Edit) |
 | **Transaksi Packing List - Delete** | Ya (Kapan Saja) | Ditolak (403) |
 | **Transaksi Cashless (Arsip) - View / List** | Ya (Semua Cabang) | Ya (Hanya Cabang Sendiri) |
-| **Transaksi Cashless (Arsip) - Create** | Ya (Bebas Cabang) | Ya (Otomatis Cabang Sendiri) |
-| **Transaksi Cashless (Arsip) - Edit** | Ya (Kapan Saja) | Terbatas (Hari Ini Saja, Cabang Sendiri) |
+| **Transaksi Cashless (Arsip) - Create** | Ya (Manual & PDF) | Ya (HANYA via Ekstraksi PDF) |
+| **Transaksi Cashless (Arsip) - Edit** | Ya (Kapan Saja) | Ditolak (403, Tidak Boleh Edit) |
 | **Transaksi Cashless (Arsip) - Delete** | Ya (Kapan Saja) | Ditolak (403) |
 | **Transaksi Biaya Operasional (CRUD)** | Ya | Ditolak (403) |
 | **Transaksi Komisi Bulanan (CRUD)** | Ya | Ditolak (403) |
@@ -505,17 +517,14 @@ Tabel status akun (`statuses`) memiliki kolom level numerik:
 
 ### 5d. Aturan Edit dan Hapus Transaksi
 1. **Matriks Otorisasi Modifikasi Transaksi**:
-   - Transaksi Packing List:
-     - Owner: Boleh edit dan hapus kapan saja tanpa batas waktu.
-     - Admin: Hanya boleh mengedit Packing List yang cabang-nya sama dengan cabangnya **DAN** tanggal pembuatan (`created_at`) adalah **hari ini** pada timezone `Asia/Jakarta`.
-     - Admin: Ditolak mutlak menghapus Packing List kapan pun.
+   - Transaksi Packing List & Transaksi Cashless:
+     - Owner: Boleh edit dan hapus kapan saja tanpa batas waktu untuk seluruh cabang.
+     - Admin: **Ditolak mutlak (403)** mengedit maupun menghapus Packing List atau Cashless kapan pun. Aturan lama yang sempat mengizinkan edit pada hari yang sama **TELAH DICABUT**. Tombol Edit dan Hapus ditiadakan dari tampilan Admin (berstatus "Terkunci").
    - Transaksi Operasional & Komisi Bulanan:
      - Owner: Boleh edit dan hapus kapan saja.
      - Admin: Ditolak mutlak (403) melakukan aksi apa pun.
 2. **Pesan Penolakan Eksplisit**:
-   - Admin mencoba mengedit PL hari kemarin:
-     `"Packing List hanya dapat diubah pada hari yang sama saat dibuat. Hubungi Owner."`
-   - Admin mencoba mengedit PL milik cabang lain atau mencoba menghapus PL:
+   - Admin mencoba memanggil endpoint edit (PUT) atau hapus (DELETE) Packing List / Cashless:
      `"Anda tidak berwenang melakukan aksi ini."` (HTTP 403).
    - Admin mencoba mengakses URL / API Operasional atau Komisi:
      `"Akses ditolak: Anda tidak memiliki izin untuk mengakses fitur ini."` (HTTP 403).
@@ -741,6 +750,37 @@ Tabel berikut memuat aturan dan pesan error dalam bahasa Indonesia yang persis d
    - Ditolak jika user tercatat sebagai pembuat transaksi (`created_by`):  
      `"Tidak dapat menghapus user ini karena terdapat transaksi yang terkait dengannya."`
 
+### 5k. Spesifikasi Fitur Ekstraksi PDF & Keamanan Simpan Admin
+1. **Stateless & Tanpa Persistensi File PDF**:
+   - File PDF hanya dibaca di memori temporer saat proses ekstraksi berlangsung. Berkas fisik PDF tidak pernah disimpan ke harddisk/storage aplikasi.
+2. **Sanitasi Nama File PDF (`sanitizeFileName`)**:
+   - Menghilangkan path traversal (`../`, `..\`).
+   - Karakter di luar huruf, angka, spasi, titik, minus, kurung, dan underscore diganti dengan `_`.
+   - Panjang string dibatasi maksimal 255 karakter dengan tetap mempertahankan akhiran `.pdf`.
+   - Jika nama file yang sama sudah ada di database, sistem memunculkan peringatan informatif non-blocking.
+3. **Pembedaan Alur Kerja Input: Owner vs Admin**:
+   - **Alur Owner**:
+     - Form manual tetap tersedia penuh.
+     - Ekstraksi PDF mengisi form; dropdown cabang **tidak dipilih otomatis** (Owner wajib memilih cabang secara sadar).
+     - Menampilkan kotak amber alert persisten berisi `User Name` dan `Agent Name` hasil pembacaan berkas.
+     - Field `agent_name` dan `nama_file_pdf` dapat dilihat dan diubah di form / modal edit.
+     - Tabel dilengkapi kolom `Agent Name`, `Nama File PDF` (tooltip), badge `"Ada catatan"` (tooltip), dan filter `"Hanya yang ada catatan"`.
+   - **Alur Admin (PDF-Only & Zero Manual)**:
+     - Form input manual disembunyikan total. Admin dilarang keras melakukan input manual.
+     - Ekstraksi PDF menampilkan preview read-only (tabel ringkasan untuk PL, daftar baris untuk Cashless).
+     - **Kerahasiaan Agent Name**: Nilai `Agent Name` sama sekali **TIDAK PERNAH** dirender ke HTML/DOM Admin.
+     - **Keamanan Token & Session Simpan**: Payload ekstraksi disimpan di server cache dengan kunci token acak 64-karakter ber-TTL 30 menit. Admin menyimpan via endpoint khusus `simpan-dari-pdf` yang memvalidasi token ini (sekali pakai / one-time use).
+     - **Kondisi Blokir Simpan (Blocking Rules)**: Tombol simpan Admin dinonaktifkan/ditolak jika: (a) terjadi error pembacaan teks PDF, (b) nomor PL JNE atau nomor connote kembar/duplikat di database, atau (c) User Name JNE pada PDF terdaftar milik cabang lain.
+     - **Pencatatan Warning Non-Blocking**: Peringatan non-fatal otomatis disimpan ke kolom `catatan_ekstraksi` agar dapat diaudit oleh Owner.
+     - **Tombol Aksi**: Tombol Edit dan Hapus ditiadakan dari tabel Admin (ditampilkan badge status teks "Terkunci").
+4. **Logika Parser Khusus Dokumen JNE**:
+   - **Fleksibilitas Batasan Tabel**: Regex pendeteksi baris connote utama fleksibel dari header hingga sebelum footer ringkasan.
+   - **Multiline Unwrapping (Cashless)**: Baris nama merchant yang terlipat/pindah baris sebelum nomor HO digabungkan kembali secara otomatis.
+   - **Variasi Komisi Non-22%**: Menghitung komisi aktual per baris (misal produk JTR23 dengan komisi 10% pada `PL_4626.pdf`).
+   - **Komponen Asuransi**: Mengakomodasi komponen tambahan pada total baris (seperti asuransi Rp 5.300 pada `PL_4627.pdf`).
+   - **Verifikasi Baris 1..N**: Memvalidasi nomor urut baris connote berurutan lengkap tanpa baris yang terlewat.
+   - **Deteksi Connote Kembar**: Menandai connote duplikat di dalam berkas maupun terhadap database.
+
 ---
 
 ## 6. PETA FITUR PER LAYAR (UI / SCREEN SPECIFICATION)
@@ -810,40 +850,37 @@ Setiap layar harus dibangun dengan tata letak flat dan padat informasi:
 - **Proteksi UI**: Tombol Hapus dinonaktifkan untuk status level 1 (`ST-001`).
 
 ### 6.7 Layar Transaksi Packing List (`/transaksi/packing-list`)
-- **Tabel**: Kode Trx (`PL-xxx`), No. PL JNE, Cabang, Tanggal, Total Bruto, Disc Charge, e-Voucher, Grand Total, Paket, Keterangan, Pembuat, Tombol Aksi.
+- **Tabel**: No. PL JNE (identitas utama), Cabang, Tanggal, Total Bruto, e-Voucher, Disc Charge, Grand Total, Paket, Nama File PDF (tooltip nama lengkap), Agent Name (hanya tampak oleh Owner), Badge "Ada catatan" (dengan tooltip bila `catatan_ekstraksi` terisi), Keterangan, Pembuat, Tombol Aksi.
 - **Kondisi Tombol Aksi**:
-  - Owner: Tombol Edit dan Hapus selalu aktif untuk semua baris.
-  - Admin: Tombol Edit hanya muncul jika baris transaksi dibuat **hari ini** dan merupakan cabangnya. Tombol Hapus **tidak pernah ditampilkan** ke Admin.
-- **Form Modal Input / Edit**:
-  - Cabang: Dropdown cabang. Untuk Admin, dropdown dikunci ke cabang miliknya.
-  - Tanggal: Datepicker default hari ini (`Asia/Jakarta`).
-  - No. PL JNE: Input teks.
-  - Jumlah Paket: Input angka integer.
-  - Total Penjualan (Bruto): Input angka dengan pemformatan otomatis.
-  - Discount Charge (Komisi): Input angka.
-  - e-Voucher: Input angka (opsional, default 0).
-  - Grand Total (Setoran ke JNE): **Field Read-Only / Disabled**.
-  - **Perilaku Dinamis UI**: Nilai Grand Total dihitung otomatis secara instan di antarmuka setiap kali user mengetik pada kolom Total, Disc Charge, atau e-Voucher:
-    `Grand Total = parse(Total) - parse(Disc Charge) - parse(e-Voucher)`
-  - Keterangan: Textarea.
-  - **Panel Ekstraksi PDF ("Isi dari PDF")**:
-    - Tombol "Pilih PDF" untuk membaca file `PL_xxxx.pdf`.
-    - Mengisi otomatis No. PL JNE (prefix + 10 digit nomor), tanggal, total, discount charge, e-voucher, grand total, jumlah paket, dan mencocokkan cabang via `user_name_jne`.
-    - Peringatan amber ditampilkan di bawah panel jika terdapat perbedaan cross-check atau dokumen cancel/COD.
-    - Konfirmasi sebelum menimpa data bila form sudah terisi.
-    - PDF hanya mengisi form; penyimpanan tetap memerlukan klik Simpan manual dan validasi ulang penuh.
+  - Owner: Tombol Edit dan Hapus selalu aktif untuk semua baris seluruh cabang.
+  - Admin: Tombol Edit dan Hapus **TIDAK DITAMPILKAN** (ditampilkan badge status teks "Terkunci").
+- **Alur & Antarmuka Owner**:
+  - Form input manual tetap tersedia penuh (lengkap dengan input `agent_name` dan `nama_file_pdf`).
+  - Panel Ekstraksi PDF ("Isi dari PDF"): membaca file PDF, mengisi field form secara otomatis. Dropdown cabang **TIDAK DIPILIH OTOMATIS** (Owner wajib memilih cabang secara sadar).
+  - Muncul **kotak peringatan oranye (amber alert)** persisten yang menampilkan `User Name` dan `Agent Name` hasil pembacaan berkas.
+  - Modal Edit: memuat input `agent_name` dan `nama_file_pdf`.
+  - Filter tabel: tanggal, cabang, dan filter cepat *"Hanya yang ada catatan"*.
+- **Alur & Antarmuka Admin (PDF-Only & Read-Only Preview)**:
+  - Form manual input **DISEMBUNYIKAN TOTAL** (Admin dilarang melakukan input manual).
+  - Hanya menampilkan panel unggah PDF dan panel preview ringkasan read-only (No. PL JNE, Tanggal, Cabang akun, Total Bruto, e-Voucher, Disc Charge, Grand Total, Paket).
+  - **Kerahasiaan Agent Name**: Nilai `Agent Name` atau `agent_name` **SAMA SEKALI TIDAK DIRENDER** ke HTML/DOM Admin.
+  - Tombol aksi simpan mengirimkan token cache server via rute `simpan-dari-pdf`. Tombol simpan diblokir jika terdapat error ekstraksi, duplikasi No. PL/connote, atau User Name milik cabang lain.
+  - Peringatan non-blocking otomatis disimpan ke `catatan_ekstraksi`.
 
 ### 6.7b Layar Transaksi Cashless (`/transaksi/cashless`)
-- **Tabel**: Kode Trx (`CS-xxx`), Tanggal, Cabang, Jumlah Connote, Total Cnote Amount, Total Goods Val, Keterangan, Pembuat, Tombol Aksi (Detail, Edit, Hapus).
-- **Form Input & Edit (Per Connote)**:
-  - Header: Tanggal, Cabang, Keterangan opsional.
-  - Tabel Dinamis Connote: Baris connote dapat ditambah/dihapus via antarmuka. Kolom: Merchant, User Id, Cnote No. (unik), Approved (Y/N), Cnote Amount, Destination, Services, Goods Val.
-  - Ringkasan readonly di bawah tabel: Jumlah connote, total Cnote Amount, total Goods Val dihitung otomatis dari baris.
-  - **Panel Ekstraksi PDF ("Isi dari PDF")**:
-    - Tombol "Pilih PDF" untuk membaca Laporan Cashless JNE.
-    - Mengisi otomatis tanggal, cabang, dan seluruh baris connote (kolom `HO No.`, `Created Date`, `QTY`, `Weight`, dan `No.` sengaja dibuang/tidak diambil).
-    - Menandai connote duplikat (kembar di PDF atau sudah ada di database) dengan tooltip "Cnote No. sudah pernah diinput".
-    - Menampilkan ringkasan connote terbaca di bawah panel.
+- **Tabel**: Kode Trx (`CS-xxx`), Tanggal, Cabang, Jumlah Connote, Total Cnote Amount, Total Goods Val, Nama File PDF (tooltip), Agent Name (hanya tampak oleh Owner), Badge "Ada catatan" (tooltip), Keterangan, Pembuat, Tombol Aksi (Detail, Edit, Hapus).
+- **Kondisi Tombol Aksi**:
+  - Owner: Tombol Detail, Edit, dan Hapus selalu aktif.
+  - Admin: Tombol Detail aktif, namun tombol Edit dan Hapus **TIDAK DITAMPILKAN** (status "Terkunci").
+- **Alur & Antarmuka Owner**:
+  - Form input manual (connote builder dinamis) dan modal edit tetap tersedia penuh, dilengkapi field `agent_name` dan `nama_file_pdf`.
+  - Panel Ekstraksi PDF mengisi daftar connote. Dropdown cabang **tidak dipilih otomatis**. Alert amber persisten menampilkan `User Name` dan `Agent Name`.
+  - Filter tabel: tanggal, cabang, dan filter *"Hanya yang ada catatan"*.
+- **Alur & Antarmuka Admin (PDF-Only & Read-Only Preview)**:
+  - Form manual connote builder **DISEMBUNYIKAN TOTAL**.
+  - Hanya panel unggah PDF dan preview tabel daftar connote read-only.
+  - Nilai `Agent Name` tidak pernah dirender ke HTML/DOM Admin.
+  - Tombol simpan menggunakan token cache server via rute `simpan-dari-pdf`. Diblokir jika ada error parsing, connote duplikat, atau User Name cabang lain.
 
 ### 6.8 Layar Transaksi Biaya Operasional (`/transaksi/operasional` - Khusus Owner)
 - **Tabel**: Kode Trx (`OPS-xxx`), Cabang, Tanggal, Kategori Beban, Nominal, Keterangan, Pembuat, Tombol Aksi (Edit, Hapus).
@@ -859,14 +896,17 @@ Setiap layar laporan dilengkapi bar filter: Tanggal Mulai (`d-m-Y`), Tanggal Sel
    - Menampilkan tabel rekap bulanan: Bulan/Tahun, Pendapatan PL, Biaya Operasional, Komisi Bulanan, Laba Bersih, Status (Surplus/Defisit).
    - Baris footer total akumulasi periode.
 2. **Laporan Packing List (`/laporan/packing-list`)**:
-   - Bagian 1: Tabel rincian seluruh manifes PL.
+   - Bagian 1: Tabel rincian seluruh manifes PL, dilengkapi kolom **Nama File PDF** pada tampilan web.
    - Bagian 2: Tabel rekap bulanan (Total Bruto, Total Disc Charge, Total e-Voucher, Total Grand Total, Total Paket, Jumlah Trx).
 3. **Laporan Operasional (`/laporan/operasional`)**:
    - Bagian 1: Tabel rincian seluruh pengeluaran operasional.
    - Bagian 2: Tabel rekap bulanan per kategori beban dan total nominal.
 4. **Laporan Komisi Bulanan (`/laporan/komisi`)**:
    - Bagian 1: Tabel rincian transfer masuk dari JNE.
-   - Bagian 2: Tabel rekonsiliasi bulanan menyandingkan `Komisi Menurut Sistem`, `Transfer Masuk`, dan `Selisih`.
+   - Bagian 2: Tabel rekonsiliasi bulanan menyandingkan `Komisi Menurut Sistem` (total Disc Charge PL), `Transfer Masuk`, dan `Grand Pendapatan`.
+5. **Laporan Cashless (`/laporan/cashless`)**:
+   - Bagian 1: Tabel rincian seluruh arsip Cashless per connote, dilengkapi kolom **Nama File PDF** pada tampilan web.
+   - Bagian 2: Tabel rekapitulasi bulanan per periode.
 
 ---
 
@@ -1374,7 +1414,7 @@ Bagian ini mencatat temuan teknis khusus hasil audit kode aktual:
 
 ## 14. KEPUTUSAN TERBUKA (MENUNGGU PEMILIK USAHA)
 
-Berikut 7 butir keputusan bisnis yang harus dikonfirmasi pemilik usaha sebelum rilis versi desktop Java:
+Berikut 8 butir keputusan bisnis yang harus dikonfirmasi pemilik usaha sebelum rilis versi desktop Java:
 
 1. **Topologi Jaringan Database**:  
    Apakah aplikasi Java desktop ini akan mengakses satu database MariaDB terpusat melalui jaringan internet/VPN (Client-Server), ataukah setiap komputer gerai berjalan offline dengan basis data lokal lalu diekspor mingguan?  
@@ -1391,6 +1431,8 @@ Berikut 7 butir keputusan bisnis yang harus dikonfirmasi pemilik usaha sebelum r
    Bagaimana mekanisme pencadangan basis data yang diinginkan untuk aplikasi desktop Windows? Apakah sistem perlu menyediakan tombol "Backup Database ke File .SQL" di menu Owner?
 7. **Pencetakan Bukti Kasir (Thermal Printer)**:  
    Apakah di gerai cabang dibutuhkan fitur cetak struk tanda terima paket kecil (lebar kertas 58mm atau 80mm thermal) selain cetak dokumen resmi PDF A4?
+8. **Korelasi Transfer Komisi Bulanan dengan Paket Cashless**:  
+   Apakah transfer pembayaran Komisi Bulanan dari JNE pusat sebenarnya merupakan pencairan komisi atas paket-paket Cashless yang telah diarsip oleh agen? (Saat ini sistem memperlakukan transaksi Cashless murni sebagai dokumen arsip non-finansial, dan belum ada konfirmasi resmi dari kantor pusat JNE mengenai skema pembagian komisi cashless).
 
 ---
 
@@ -1459,6 +1501,31 @@ flowchart TD
 - Tulis unit test & integration test JUnit 5 yang mencerminkan 48 skenario kriteria penerimaan di Bagian 11.
 - Jalankan pengemasan menggunakan `jlink` dan `jpackage` untuk menghasilkan file `SistemAgenJNE.exe` standalone dengan JRE tertanam.
 - Lakukan uji coba instalasi pada Windows 10/11 lingkungan bersih tanpa Java terpasang.
+
+---
+
+## 16. ADDENDUM: CATATAN ARSITEKTUR DEPLOYMENT WEB (LARAVEL 11 & CLOUDFLARE TUNNEL)
+
+> **Konteks Operasional**: Sebelum pemindahan penuh ke Java desktop selesai, aplikasi web Laravel 11 ini diakses melalui jaringan publik menggunakan Cloudflare Tunnel pada domain `https://jne.f-fantasy.site`.
+
+1. **Topologi Jaringan**:
+   - Cloudflare Edge (Anycast Network) -> Cloudflare Tunnel (`cloudflared`) -> Web Server Lokal (`127.0.0.1:8000`).
+   - Database MariaDB terisolasi hanya pada loopback address (`127.0.0.1:3306`).
+2. **Penanganan Proksi & Skema (Trusted Proxy)**:
+   - Laravel 11 dikonfigurasi mempercayai loopback reverse proxy (`TRUSTED_PROXIES=127.0.0.1,::1`) di `bootstrap/app.php`.
+   - Menghindari isu redirect loop HTTP-HTTPS, cookie sesi hilang, dan kesalahan throttle IP.
+3. **Pengaturan Keamanan Lingkungan Produksi**:
+   - `APP_URL=https://jne.f-fantasy.site`
+   - `APP_ENV=production`
+   - `APP_DEBUG=false` (mencegah kebocoran trace/rahasia)
+   - `SESSION_SECURE_COOKIE=true` & `SESSION_SAME_SITE=lax`
+4. **Batas Upload Berkas**:
+   - `config/ekstraksi.php`: 2048 KB (2MB). Disarankan pengaturan PHP sistem dinaikkan ke `upload_max_filesize = 10M` dan `post_max_size = 12M` untuk menghindari kegagalan parsing dokumen PDF transaksi tebal.
+5. **Rekomendasi Transisi Server**:
+   - Hindari penggunaan jangka panjang `php artisan serve` untuk multi-pengguna karena bersifat single-threaded (rawan memicu error Cloudflare 524 Timeout).
+   - Gunakan Nginx + PHP-FPM atau Apache + PHP-FPM (panduan dan template konfigurasi tersedia di folder `docs/deploy/`).
+6. **Panduan Konfigurasi Cloudflare Manual**:
+   - Panduan konfigurasi SSL/TLS (Mode Full), Cache Rules (Bypass cache halaman dinamis), penyesuaian WAF/Bot Fight Mode, dan Cloudflare Zero Trust (Access) tersedia secara lengkap di `docs/DEPLOY_CLOUDFLARE.md`.
 
 ---
 *Dokumen serah-terima teknis ini disusun berdasarkan audit kode aktual sistem tanpa modifikasi skema maupun logika bisnis.*

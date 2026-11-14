@@ -27,6 +27,9 @@ class PackingList extends Model
         'e_voucher',
         'grand_total',
         'jumlah_paket',
+        'agent_name',
+        'nama_file_pdf',
+        'catatan_ekstraksi',
         'ket_trx_pl',
         'created_by',
     ];

@@ -57,7 +57,17 @@ class CashlessPdfParser
             $peringatan[] = "Periode tanggal tidak ditemukan pada dokumen; menggunakan tanggal hari ini.";
         }
 
-        // 3. Deteksi Baris Total yang Dicetak di PDF
+        // 3. Ekstraksi Agent Name dari Cust ID (BAGIAN B.2)
+        // Format: "Cust ID : <angka> - <nama>"
+        $agentName = null;
+        if (preg_match('/Cust ID\s*:\s*\d+\s*-\s*([^\n\r]+)/i', $cleanText, $m)) {
+            $agentName = trim($m[1]);
+            if ($agentName === '') {
+                $agentName = null;
+            }
+        }
+
+        // 4. Deteksi Baris Total yang Dicetak di PDF
         $totalCnotePdf = null;
         $totalGoodsPdf = null;
         if (preg_match('/([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$/m', $cleanText, $m)) {
@@ -65,14 +75,11 @@ class CashlessPdfParser
             $totalGoodsPdf = NumberParser::parse($m[2]);
         }
 
-        // 4. Ekstraksi Baris Connote
+        // 5. Ekstraksi Baris Connote dengan Penanganan Baris Terpecah (Multi-line Unwrap)
         $lines = explode("\n", $cleanText);
-        $items = [];
-        $unmatchedRows = [];
-        $seenCnotesInPdf = [];
-        $uniqueUserIds = [];
-        $sumCnoteAmount = 0.0;
-        $sumGoodsVal = 0.0;
+        $records = [];
+        $currentBuffer = '';
+        $inTable = false;
 
         foreach ($lines as $line) {
             $trimmed = trim($line);
@@ -80,25 +87,62 @@ class CashlessPdfParser
                 continue;
             }
 
-            // Abaikan header dan metadata dokumen
-            if (str_contains($trimmed, 'Laporan Cashless') ||
-                str_contains($trimmed, 'Periode :') ||
-                str_contains($trimmed, 'Merchant :') ||
-                str_contains($trimmed, 'Marketplace:') ||
-                str_contains($trimmed, 'Services :') ||
-                str_contains($trimmed, 'Username :') ||
-                str_contains($trimmed, 'Cust ID :') ||
-                str_contains($trimmed, 'No. Merchant') ||
-                preg_match('/^[\d,]+\.\d{2}\s+[\d,]+\.\d{2}$/', $trimmed)) {
+            if (str_contains($trimmed, 'No. Merchant')) {
+                $inTable = true;
                 continue;
             }
 
-            // Pola Connote Row:
-            // Menggunakan HO No (HO-\d+-\d+) sebagai jangkar pemisah Merchant
-            $pattern = '/^(\d+)\s*(.*?)\s+(HO-\d+-\d+)\s+(\d{2}-\d{2}-\d{4}\s+\d{2}:\d{2})\s+([A-Za-z0-9_-]+)\s+([A-Za-z0-9]+)\s+([YN])\s*([\d,]+\.\d{2})\s*([A-Za-z0-9]{5,10})\s+([A-Za-z0-9]+)\s+(\d+)\s+([\d.]+)\s+([\d,]+\.\d{2})$/i';
+            if (!$inTable) {
+                continue;
+            }
 
-            if (preg_match($pattern, $trimmed, $rm)) {
+            if (preg_match('/^[\d,]+\.\d{2}\s+[\d,]+\.\d{2}$/', $trimmed)) {
+                if ($currentBuffer !== '') {
+                    $records[] = $currentBuffer;
+                    $currentBuffer = '';
+                }
+                continue;
+            }
+
+            if (str_contains($trimmed, 'HO-')) {
+                if ($currentBuffer !== '') {
+                    $currentBuffer .= ' ' . $trimmed;
+                } else {
+                    $currentBuffer = $trimmed;
+                }
+                $records[] = $currentBuffer;
+                $currentBuffer = '';
+            } else {
+                if ($currentBuffer !== '') {
+                    $currentBuffer .= ' ' . $trimmed;
+                } else {
+                    $currentBuffer = $trimmed;
+                }
+            }
+        }
+
+        if ($currentBuffer !== '') {
+            $records[] = $currentBuffer;
+        }
+
+        $items = [];
+        $unmatchedRows = [];
+        $seenCnotesInPdf = [];
+        $duplicateCnotesInDoc = [];
+        $uniqueUserIds = [];
+        $sumCnoteAmount = 0.0;
+        $sumGoodsVal = 0.0;
+        $rowNumbers = [];
+        $expectedRow = 1;
+
+        foreach ($records as $rec) {
+            $pattern = '/^(?:(\d+)\s*)?(.*?)\s*(HO-\d+-\d+)\s+(\d{2}-\d{2}-\d{4}\s+\d{2}:\d{2})\s+([A-Za-z0-9_-]+)\s+([A-Za-z0-9]+)\s+([YN])\s*([\d,]+\.\d{2})\s*([A-Za-z0-9]{5,10})\s+([A-Za-z0-9]+)\s+(\d+)\s+([\d.]+)\s+([\d,]+\.\d{2})$/i';
+
+            if (preg_match($pattern, $rec, $rm)) {
+                $rowNo = !empty($rm[1]) ? (int) $rm[1] : $expectedRow;
                 $merchant = trim($rm[2]);
+                $hoNo = trim($rm[3]);
+                $createdAt = trim($rm[4]);
                 $userId = trim($rm[5]);
                 $cnoteNo = trim($rm[6]);
                 $approved = strtoupper(trim($rm[7]));
@@ -111,12 +155,14 @@ class CashlessPdfParser
                 $duplicateReason = null;
 
                 // Cek duplikasi di dalam file PDF yang sama
-                if (isset($seenCnotesInPdf[$cnoteNo])) {
+                $cnoteKey = strtoupper($cnoteNo);
+                if (isset($seenCnotesInPdf[$cnoteKey])) {
                     $isDuplicate = true;
                     $duplicateReason = "Kembar di dalam dokumen PDF";
+                    $duplicateCnotesInDoc[] = $cnoteNo;
                     $peringatan[] = "Terdapat Cnote No. {$cnoteNo} yang kembar di dalam dokumen PDF.";
                 } else {
-                    $seenCnotesInPdf[$cnoteNo] = true;
+                    $seenCnotesInPdf[$cnoteKey] = true;
                 }
 
                 // Cek duplikasi di database
@@ -126,6 +172,7 @@ class CashlessPdfParser
                     $peringatan[] = "Cnote No. {$cnoteNo} sudah pernah diinput sebelumnya.";
                 }
 
+                $rowNumbers[] = $rowNo;
                 $items[] = [
                     'merchant' => $merchant,
                     'user_id_jne' => $userId,
@@ -144,10 +191,10 @@ class CashlessPdfParser
                 $sumCnoteAmount += $cnoteAmount;
                 $sumGoodsVal += $goodsVal;
                 $uniqueUserIds[$userId] = true;
-            } elseif (str_contains($trimmed, 'HO-')) {
-                // Baris mengandung jangkar HO tetapi formatnya tidak cocok
-                $unmatchedRows[] = $trimmed;
-                $peringatan[] = "Baris connote tidak cocok pola: \"{$trimmed}\".";
+                $expectedRow++;
+            } elseif (str_contains($rec, 'HO-')) {
+                $unmatchedRows[] = $rec;
+                $peringatan[] = "Baris connote tidak cocok pola: \"{$rec}\".";
             }
         }
 
@@ -158,7 +205,17 @@ class CashlessPdfParser
             return HasilEkstraksi::error("Tidak ada baris connote yang dapat dikenali pada dokumen Cashless.");
         }
 
-        // 5. Validasi User Id & Pencocokan Cabang
+        // 6. Validasi Pengaman Urutan Baris (BAGIAN A.5.a)
+        if (!empty($rowNumbers)) {
+            $maxRow = max($rowNumbers);
+            $expectedRange = range(1, $maxRow);
+            $missingRows = array_diff($expectedRange, $rowNumbers);
+            if (!empty($missingRows)) {
+                $peringatan[] = "Terdapat celah nomor urut connote: nomor " . implode(', ', $missingRows) . " tidak ditemukan.";
+            }
+        }
+
+        // 7. Validasi User Id & Pencocokan Cabang (BAGIAN C.1 & BAGIAN D.5.c)
         $userIdList = array_keys($uniqueUserIds);
         if (count($userIdList) > 1) {
             $peringatan[] = "User Id berbeda-beda di dalam satu dokumen (" . implode(', ', $userIdList) . ").";
@@ -167,6 +224,7 @@ class CashlessPdfParser
         $primaryUserId = $userIdList[0] ?? null;
         $idCab = null;
         $namaCabang = null;
+        $cabangOwnerMilikLain = false;
 
         if ($primaryUserId) {
             $cabang = Cabang::where('user_name_jne', $primaryUserId)->first();
@@ -178,20 +236,25 @@ class CashlessPdfParser
             }
         }
 
-        // Aturan Cabang Khusus Admin:
-        if ($currentUser && $currentUser->isAdmin()) {
-            $adminCabang = $currentUser->cabang;
-            if ($adminCabang) {
-                if ($idCab && $idCab !== $adminCabang->id_cab) {
-                    $peringatan[] = "Cabang pada PDF berbeda dengan cabang akun Anda; data akan disimpan ke cabang akun Anda.";
+        if ($currentUser) {
+            if ($currentUser->isAdmin()) {
+                $adminCabang = $currentUser->cabang;
+                if ($adminCabang) {
+                    if ($idCab && $idCab !== $adminCabang->id_cab) {
+                        $cabangOwnerMilikLain = true;
+                        $peringatan[] = "Cabang pada PDF berbeda dengan cabang akun Anda. User Name JNE ({$primaryUserId}) terdaftar sebagai milik cabang lain ({$cabang->nama_cabang}).";
+                    }
+                    $idCab = $adminCabang->id_cab;
+                    $namaCabang = $adminCabang->nama_cabang;
                 }
-                // Cabang dari PDF TIDAK PERNAH dipakai untuk menimpa cabang akun Admin
-                $idCab = $adminCabang->id_cab;
-                $namaCabang = $adminCabang->nama_cabang;
+            } elseif ($currentUser->isOwner()) {
+                // BAGIAN C.1: Pada form Owner JANGAN memilih cabang otomatis
+                $idCab = null;
+                $namaCabang = null;
             }
         }
 
-        // 6. Pengecekan Silang Total dengan Baris Total PDF
+        // 8. Pengecekan Silang Total dengan Baris Total PDF (BAGIAN A.5.b)
         if ($totalCnotePdf !== null && abs($sumCnoteAmount - $totalCnotePdf) > 0.01) {
             $peringatan[] = sprintf(
                 "Total Cnote Amount hasil akumulasi (Rp %s) berbeda dengan total tercetak pada PDF (Rp %s).",
@@ -210,9 +273,12 @@ class CashlessPdfParser
 
         $data = [
             'tanggal_cashless' => $tanggalCashless,
+            'agent_name' => $agentName,
             'id_cab' => $idCab,
             'nama_cabang' => $namaCabang,
             'user_id_jne' => $primaryUserId,
+            'has_other_branch_conflict' => $cabangOwnerMilikLain,
+            'has_duplicate_in_doc' => !empty($duplicateCnotesInDoc),
             'items' => $items,
             'ringkasan' => [
                 'jumlah_connote' => count($items),

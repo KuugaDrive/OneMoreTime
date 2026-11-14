@@ -25,6 +25,9 @@ class Cashless extends Model
         'jumlah_connote',
         'total_cnote_amount',
         'total_goods_val',
+        'agent_name',
+        'nama_file_pdf',
+        'catatan_ekstraksi',
         'ket_cashless',
         'created_by',
     ];

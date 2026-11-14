@@ -80,15 +80,15 @@
 
             @if(auth()->check() && auth()->user()->isOwner())
                 <li class="sidebar-nav-item">
-                    <a href="{{ route('transaksi.operasional') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.operasional') ? 'active' : '' }}">
-                        <i class="bi bi-receipt"></i>
-                        <span>Biaya Operasional</span>
-                    </a>
-                </li>
-                <li class="sidebar-nav-item">
                     <a href="{{ route('transaksi.komisi') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.komisi') ? 'active' : '' }}">
                         <i class="bi bi-cash-stack"></i>
                         <span>Komisi Bulanan</span>
+                    </a>
+                </li>
+                <li class="sidebar-nav-item">
+                    <a href="{{ route('transaksi.operasional') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.operasional') ? 'active' : '' }}">
+                        <i class="bi bi-receipt"></i>
+                        <span>Biaya Operasional</span>
                     </a>
                 </li>
             @endif
@@ -107,15 +107,9 @@
                     </a>
                 </li>
                 <li class="sidebar-nav-item">
-                    <a href="{{ route('laporan.operasional') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.operasional') ? 'active' : '' }}">
-                        <i class="bi bi-file-earmark-spreadsheet"></i>
-                        <span>Laporan Operasional</span>
-                    </a>
-                </li>
-                <li class="sidebar-nav-item">
-                    <a href="{{ route('laporan.laba-bersih') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.laba-bersih') ? 'active' : '' }}">
-                        <i class="bi bi-graph-up"></i>
-                        <span>Laporan Laba Bersih</span>
+                    <a href="{{ route('laporan.cashless') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.cashless') ? 'active' : '' }}">
+                        <i class="bi bi-archive"></i>
+                        <span>Laporan Cashless</span>
                     </a>
                 </li>
                 <li class="sidebar-nav-item">
@@ -125,15 +119,21 @@
                     </a>
                 </li>
                 <li class="sidebar-nav-item">
+                    <a href="{{ route('laporan.operasional') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.operasional') ? 'active' : '' }}">
+                        <i class="bi bi-file-earmark-spreadsheet"></i>
+                        <span>Laporan Operasional</span>
+                    </a>
+                </li>
+                <li class="sidebar-nav-item">
                     <a href="{{ route('laporan.pendapatan') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.pendapatan') ? 'active' : '' }}">
                         <i class="bi bi-wallet2"></i>
                         <span>Laporan Pendapatan</span>
                     </a>
                 </li>
                 <li class="sidebar-nav-item">
-                    <a href="{{ route('laporan.cashless') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.cashless') ? 'active' : '' }}">
-                        <i class="bi bi-archive"></i>
-                        <span>Laporan Cashless</span>
+                    <a href="{{ route('laporan.laba-bersih') }}" class="sidebar-nav-link {{ request()->routeIs('laporan.laba-bersih') ? 'active' : '' }}">
+                        <i class="bi bi-graph-up"></i>
+                        <span>Laporan Laba Bersih</span>
                     </a>
                 </li>
             </ul>

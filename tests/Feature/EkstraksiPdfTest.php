@@ -60,9 +60,9 @@ class EkstraksiPdfTest extends TestCase
 
     public function test_admin_without_branch_is_rejected(): void
     {
-        User::where('id_user', 'USR-NO-CAB-EXT')->delete();
+        User::where('id_user', 'USR-NOCAB2')->delete();
         $orphanAdmin = User::create([
-            'id_user' => 'USR-NO-CAB-EXT',
+            'id_user' => 'USR-NOCAB2',
             'username' => 'admin_orphan_ext',
             'no_hp' => '081299991111',
             'alamat' => 'No Branch',
@@ -116,7 +116,7 @@ class EkstraksiPdfTest extends TestCase
 
         // Admin terikat ke CB-002 (Serang), sedangkan dokumen PDF adalah BASECLG (CB-001 Cilegon)
         $adminSerang = User::firstOrCreate(
-            ['id_user' => 'USR-ADM-SRG'],
+            ['id_user' => 'USR-ADSRG'],
             ['username' => 'admin_serang', 'password' => bcrypt('password'), 'role' => 'admin', 'id_cab' => 'CB-002', 'status_id' => 'ST-001', 'no_hp' => '08123333333', 'alamat' => 'Serang']
         );
 
@@ -258,13 +258,15 @@ class EkstraksiPdfTest extends TestCase
         $resExtract->assertStatus(200);
         $data = $resExtract->json('data');
 
+        $this->assertNull($data['id_cab']); // BAGIAN C.1: Form Owner tidak memilih cabang otomatis
+
         // Bersihkan data tes jika ada
         PackingList::where('no_pl_jne', $data['no_pl_jne'])->delete();
 
-        // 2. Simpan Transaksi PL menggunakan data hasil ekstraksi
+        // 2. Simpan Transaksi PL menggunakan data hasil ekstraksi (Owner memilih cabang CB-001 secara manual)
         $resSave = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
             'no_pl_jne' => $data['no_pl_jne'],
-            'id_cab' => $data['id_cab'],
+            'id_cab' => 'CB-001',
             'tanggal_pl' => $data['tanggal_pl'],
             'jumlah_paket' => $data['jumlah_paket'],
             'total' => $data['total'],
@@ -291,7 +293,7 @@ class EkstraksiPdfTest extends TestCase
 
         $resSaveDup = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
             'no_pl_jne' => $data['no_pl_jne'],
-            'id_cab' => $data['id_cab'],
+            'id_cab' => 'CB-001',
             'tanggal_pl' => $data['tanggal_pl'],
             'jumlah_paket' => $data['jumlah_paket'],
             'total' => $data['total'],
@@ -318,14 +320,16 @@ class EkstraksiPdfTest extends TestCase
         $resExtract->assertStatus(200);
         $data = $resExtract->json('data');
 
+        $this->assertNull($data['id_cab']); // BAGIAN C.1: Form Owner tidak memilih cabang otomatis
+
         // Bersihkan connote jika ada di database
         $cnotes = array_column($data['items'], 'cnote_no');
         CashlessItem::whereIn('cnote_no', $cnotes)->delete();
 
-        // 2. Simpan Transaksi Cashless
+        // 2. Simpan Transaksi Cashless (Owner memilih cabang CB-001 secara manual)
         $resSave = $this->actingAs($this->owner)->postJson('/transaksi/cashless', [
             'tanggal_cashless' => $data['tanggal_cashless'],
-            'id_cab' => $data['id_cab'],
+            'id_cab' => 'CB-001',
             'ket_cashless' => 'Simpan Cashless dari Ekstraksi PDF',
             'items' => $data['items'],
         ]);
@@ -341,5 +345,304 @@ class EkstraksiPdfTest extends TestCase
         // Bersihkan
         $savedCs->items()->delete();
         $savedCs->delete();
+    }
+
+    // =========================================================================
+    // FEATURE TESTS REVISI (BAGIAN B, C, D, F)
+    // =========================================================================
+
+    public function test_owner_workflow_pdf_extraction_and_manual_save(): void
+    {
+        $plPdfPath = base_path('tests/Fixtures/pdf/PL_4621.pdf');
+        if (!file_exists($plPdfPath)) {
+            $this->markTestSkipped('PL_4621.pdf tidak ada.');
+        }
+
+        // 1. Ekstrak PDF sebagai Owner
+        $file = new UploadedFile($plPdfPath, 'PL_4621.pdf', 'application/pdf', null, true);
+        $resExtract = $this->actingAs($this->owner)->postJson('/transaksi/packing-list/ekstrak-pdf', ['file' => $file]);
+        $resExtract->assertStatus(200);
+        $data = $resExtract->json('data');
+
+        // Form Owner: id_cab DIBIARKAN NULL (BAGIAN C.1)
+        $this->assertNull($data['id_cab']);
+        $this->assertEquals('BASECLG', $data['user_name_jne']);
+        $this->assertNotEmpty($data['agent_name']);
+        $this->assertEquals('PL_4621.pdf', $data['nama_file_pdf']);
+
+        // 2. Owner Simpan Manual
+        PackingList::where('no_pl_jne', $data['no_pl_jne'])->delete();
+        $resSave = $this->actingAs($this->owner)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => $data['no_pl_jne'],
+            'id_cab' => 'CB-001', // Owner memilih cabang manual
+            'tanggal_pl' => $data['tanggal_pl'],
+            'jumlah_paket' => $data['jumlah_paket'],
+            'total' => $data['total'],
+            'discount_charge' => $data['discount_charge'],
+            'e_voucher' => $data['e_voucher'],
+            'agent_name' => $data['agent_name'],
+            'nama_file_pdf' => $data['nama_file_pdf'],
+            'ket_trx_pl' => 'Simpan Owner',
+        ]);
+        $resSave->assertStatus(200);
+
+        $saved = PackingList::where('no_pl_jne', $data['no_pl_jne'])->first();
+        $this->assertNotNull($saved);
+        $this->assertEquals('CB-001', $saved->id_cab);
+        $this->assertEquals($data['agent_name'], $saved->agent_name);
+        $this->assertEquals('PL_4621.pdf', $saved->nama_file_pdf);
+
+        // 3. Owner Update
+        $resUpdate = $this->actingAs($this->owner)->putJson("/transaksi/packing-list/{$saved->kode_trx_pl}", [
+            'no_pl_jne' => $saved->no_pl_jne,
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '31-10-2026',
+            'jumlah_paket' => 20,
+            'total' => '436.000,00',
+            'discount_charge' => '94.876,35',
+            'e_voucher' => '0,00',
+            'agent_name' => 'AGEN UPDATE OWNER',
+            'nama_file_pdf' => 'PL_REVISED.pdf',
+            'ket_trx_pl' => 'Updated by Owner',
+        ]);
+        $resUpdate->assertStatus(200);
+        $saved->refresh();
+        $this->assertEquals('AGEN UPDATE OWNER', $saved->agent_name);
+        $this->assertEquals('PL_REVISED.pdf', $saved->nama_file_pdf);
+
+        $saved->delete();
+    }
+
+    public function test_admin_pdf_token_and_simpan_dari_pdf_workflow(): void
+    {
+        $plPdfPath = base_path('tests/Fixtures/pdf/PL_4621.pdf');
+        if (!file_exists($plPdfPath)) {
+            $this->markTestSkipped('PL_4621.pdf tidak ada.');
+        }
+
+        // Hapus jika ada record PL_4621
+        PackingList::where('no_pl_jne', 'PL/17/2510004621')->delete();
+
+        // 1. Admin ekstrak PDF
+        $file = new UploadedFile($plPdfPath, 'PL_4621.pdf', 'application/pdf', null, true);
+        $resExtract = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/ekstrak-pdf', ['file' => $file]);
+        $resExtract->assertStatus(200);
+
+        $token = $resExtract->json('token');
+        $this->assertNotNull($token);
+
+        // 2. Admin simpan via simpan-dari-pdf
+        $resSave = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $token,
+        ]);
+        $resSave->assertStatus(200);
+
+        $savedPl = PackingList::where('no_pl_jne', 'PL/17/2510004621')->first();
+        $this->assertNotNull($savedPl);
+        $this->assertEquals('CB-001', $savedPl->id_cab); // Cabang akun Admin
+        $this->assertEquals(20, $savedPl->jumlah_paket);
+        $this->assertEquals('PL_4621.pdf', $savedPl->nama_file_pdf);
+        $this->assertNotNull($savedPl->agent_name);
+
+        // 3. Token sekali pakai: percobaan kedua ditolak 422
+        $resReplay = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $token,
+        ]);
+        $resReplay->assertStatus(422);
+
+        $savedPl->delete();
+    }
+
+    public function test_admin_simpan_dari_pdf_ignores_tampered_parameters(): void
+    {
+        $plPdfPath = base_path('tests/Fixtures/pdf/PL_4621.pdf');
+        if (!file_exists($plPdfPath)) {
+            $this->markTestSkipped('PL_4621.pdf tidak ada.');
+        }
+
+        PackingList::where('no_pl_jne', 'PL/17/2510004621')->delete();
+
+        $file = new UploadedFile($plPdfPath, 'PL_4621.pdf', 'application/pdf', null, true);
+        $resExtract = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/ekstrak-pdf', ['file' => $file]);
+        $token = $resExtract->json('token');
+
+        // Admin mencoba memanipulasi parameter di request body
+        $resSave = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $token,
+            'id_cab' => 'CB-002', // Dicoba ganti ke CB-002
+            'total' => '999999999', // Dicoba ganti total
+            'grand_total' => '1',
+            'jumlah_paket' => 999,
+        ]);
+        $resSave->assertStatus(200);
+
+        $savedPl = PackingList::where('no_pl_jne', 'PL/17/2510004621')->first();
+        $this->assertNotNull($savedPl);
+        // Harus TETAP sesuai akun admin (CB-001) dan data PDF asli
+        $this->assertEquals('CB-001', $savedPl->id_cab);
+        $this->assertEquals(436000.00, (float) $savedPl->total);
+        $this->assertEquals(20, $savedPl->jumlah_paket);
+
+        $savedPl->delete();
+    }
+
+    public function test_admin_simpan_dari_pdf_security_token_validation(): void
+    {
+        // Token tidak ada
+        $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [])
+            ->assertStatus(422);
+
+        // Token palsu / expired
+        $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', ['token' => 'INVALID_TOKEN_RANDOM_12345'])
+            ->assertStatus(422);
+
+        // Token milik user lain
+        $otherAdmin = User::firstOrCreate(
+            ['id_user' => 'USR-ADSRG'],
+            ['username' => 'admin_serang', 'password' => bcrypt('password'), 'role' => 'admin', 'id_cab' => 'CB-002', 'status_id' => 'ST-001', 'no_hp' => '08123333333', 'alamat' => 'Serang']
+        );
+
+        $dummyToken = 'SECRET_TOKEN_OWNED_BY_OTHER_ADMIN_1234567890';
+        \Illuminate\Support\Facades\Cache::put("ekstraksi_token_{$dummyToken}", [
+            'token' => $dummyToken,
+            'user_id' => $otherAdmin->id_user,
+            'doc_type' => 'packing_list',
+            'data' => ['jumlah_paket' => 5],
+        ], now()->addMinutes(10));
+
+        // Admin 1 mencoba pakai token milik otherAdmin -> 403
+        $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $dummyToken,
+        ])->assertStatus(403);
+    }
+
+    public function test_admin_blocking_conditions_on_simpan_dari_pdf(): void
+    {
+        $adminSerang = User::firstOrCreate(
+            ['id_user' => 'USR-ADSRG'],
+            ['username' => 'admin_serang', 'password' => bcrypt('password'), 'role' => 'admin', 'id_cab' => 'CB-002', 'status_id' => 'ST-001', 'no_hp' => '08123333333', 'alamat' => 'Serang']
+        );
+
+        // 1. Dokumen milik cabang lain (BASECLG CB-001 diekstrak oleh Admin CB-002)
+        $tokenOtherBranch = 'TOKEN_TEST_OTHER_BRANCH_01';
+        \Illuminate\Support\Facades\Cache::put("ekstraksi_token_{$tokenOtherBranch}", [
+            'token' => $tokenOtherBranch,
+            'user_id' => $adminSerang->id_user,
+            'doc_type' => 'packing_list',
+            'data' => [
+                'no_pl_jne' => 'PL/17/9999999991',
+                'jumlah_paket' => 5,
+                'user_name_jne' => 'BASECLG', // Milik CB-001 Cilegon
+            ],
+        ], now()->addMinutes(10));
+
+        $resBlockBranch = $this->actingAs($adminSerang)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $tokenOtherBranch,
+        ]);
+        $resBlockBranch->assertStatus(422);
+        $this->assertStringContainsString('terdaftar sebagai milik cabang lain', $resBlockBranch->json('message'));
+
+        // 2. Nomor PL JNE duplikat sudah ada di database
+        PackingList::where('no_pl_jne', 'PL/17/9999999992')->delete();
+        PackingList::create([
+            'kode_trx_pl' => 'PL-TEST-DUP-BLOCK',
+            'no_pl_jne' => 'PL/17/9999999992',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '2026-11-01',
+            'total' => 100000,
+            'discount_charge' => 20000,
+            'e_voucher' => 0,
+            'grand_total' => 80000,
+            'jumlah_paket' => 1,
+            'created_by' => $this->owner->id_user,
+        ]);
+
+        $tokenDupPl = 'TOKEN_TEST_DUP_PL_01';
+        \Illuminate\Support\Facades\Cache::put("ekstraksi_token_{$tokenDupPl}", [
+            'token' => $tokenDupPl,
+            'user_id' => $this->admin->id_user,
+            'doc_type' => 'packing_list',
+            'data' => [
+                'no_pl_jne' => 'PL/17/9999999992',
+                'jumlah_paket' => 5,
+                'user_name_jne' => 'BASECLG',
+            ],
+        ], now()->addMinutes(10));
+
+        $resBlockDup = $this->actingAs($this->admin)->postJson('/transaksi/packing-list/simpan-dari-pdf', [
+            'token' => $tokenDupPl,
+        ]);
+        $resBlockDup->assertStatus(422);
+        $this->assertStringContainsString('nomor PL JNE duplikat sudah pernah diinput', $resBlockDup->json('message'));
+
+        PackingList::where('kode_trx_pl', 'PL-TEST-DUP-BLOCK')->delete();
+    }
+
+    public function test_admin_rejected_403_on_manual_store_routes(): void
+    {
+        // Admin manual POST ke /transaksi/packing-list ditolak 403
+        $this->actingAs($this->admin)->postJson('/transaksi/packing-list', [
+            'no_pl_jne' => 'PL/17/2510008888',
+            'id_cab' => 'CB-001',
+            'tanggal_pl' => '10-11-2026',
+            'jumlah_paket' => 2,
+            'total' => '100.000,00',
+            'discount_charge' => '20.000,00',
+            'e_voucher' => '0,00',
+        ])->assertStatus(403);
+
+        // Admin manual POST ke /transaksi/cashless ditolak 403
+        $this->actingAs($this->admin)->postJson('/transaksi/cashless', [
+            'tanggal_cashless' => '10-11-2026',
+            'id_cab' => 'CB-001',
+            'items' => [
+                [
+                    'merchant' => 'Test',
+                    'user_id_jne' => 'BASECLG',
+                    'cnote_no' => 'CNOTE-TEST-001',
+                    'approved' => 'Y',
+                    'cnote_amount' => '10.000,00',
+                    'destination' => 'CGK',
+                    'services' => 'REG',
+                    'goods_val' => '0,00',
+                ]
+            ],
+        ])->assertStatus(403);
+    }
+
+    public function test_admin_html_views_do_not_contain_agent_name(): void
+    {
+        // Halaman Packing List Admin
+        $resPl = $this->actingAs($this->admin)->get('/transaksi/packing-list');
+        $resPl->assertStatus(200);
+        $contentPl = $resPl->getContent();
+        $this->assertStringNotContainsString('Agent Name', $contentPl);
+        $this->assertStringNotContainsString('agent_name', $contentPl);
+
+        // Halaman Cashless Admin
+        $resCs = $this->actingAs($this->admin)->get('/transaksi/cashless');
+        $resCs->assertStatus(200);
+        $contentCs = $resCs->getContent();
+        $this->assertStringNotContainsString('Agent Name', $contentCs);
+        $this->assertStringNotContainsString('agent_name', $contentCs);
+    }
+
+    public function test_owner_html_views_contain_agent_name_and_file_name_columns(): void
+    {
+        // Halaman Packing List Owner
+        $resPl = $this->actingAs($this->owner)->get('/transaksi/packing-list');
+        $resPl->assertStatus(200);
+        $contentPl = $resPl->getContent();
+        $this->assertStringContainsString('Agent Name', $contentPl);
+        $this->assertStringContainsString('Nama File PDF', $contentPl);
+        $this->assertStringContainsString('Hanya yang ada catatan', $contentPl);
+
+        // Halaman Cashless Owner
+        $resCs = $this->actingAs($this->owner)->get('/transaksi/cashless');
+        $resCs->assertStatus(200);
+        $contentCs = $resCs->getContent();
+        $this->assertStringContainsString('Agent Name', $contentCs);
+        $this->assertStringContainsString('Nama File PDF', $contentCs);
+        $this->assertStringContainsString('Hanya yang ada catatan', $contentCs);
     }
 }
