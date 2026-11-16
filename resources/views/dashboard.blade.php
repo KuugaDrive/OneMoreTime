@@ -223,5 +223,8 @@
             </div>
         </div>
     </div>
+    <div class="col-12 text-center mt-4">
+        <small style="font-size: 17px;" class="text-bold">Pendapatan = Laba Bersih + Komisi Bulanan </small>
+    </div>
 </div>
 @endsection
