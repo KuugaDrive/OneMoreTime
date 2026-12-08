@@ -1526,6 +1526,8 @@ flowchart TD
    - Gunakan Nginx + PHP-FPM atau Apache + PHP-FPM (panduan dan template konfigurasi tersedia di folder `docs/deploy/`).
 6. **Panduan Konfigurasi Cloudflare Manual**:
    - Panduan konfigurasi SSL/TLS (Mode Full), Cache Rules (Bypass cache halaman dinamis), penyesuaian WAF/Bot Fight Mode, dan Cloudflare Zero Trust (Access) tersedia secara lengkap di `docs/DEPLOY_CLOUDFLARE.md`.
+7. **Penyempurnaan Toleransi Parser Cashless**:
+   - Modul `CashlessPdfParser` disempurnakan dengan *Multi-Tier Tolerant Parsing*. Mendukung kode layanan dengan simbol khusus (seperti `JTR5_23`, `REG-23`), pemisahan otomatis angka urut dan merchant yang menempel (`4ISMA`), serta penempelan nominal dan destination (`40,000.00CGK10404`). Jika pola ketat tidak cocok, parser secara otomatis menggunakan fallback berbasis jangkar kolom (*anchor-based*) agar seluruh connote arsip berhasil terekstrak tanpa terbuang.
 
 ---
 *Dokumen serah-terima teknis ini disusun berdasarkan audit kode aktual sistem tanpa modifikasi skema maupun logika bisnis.*

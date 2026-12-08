@@ -299,16 +299,25 @@
 <div class="card-app mb-4">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3">
         <span class="fw-semibold text-dark" style="font-size: 13px;">Daftar Transaksi Packing List</span>
-        <div class="d-flex align-items-center gap-3">
+        <div class="d-flex align-items-center flex-wrap gap-2 gap-md-3">
             @if(auth()->user() && auth()->user()->isOwner())
             <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" id="filterHanyaCatatanPL">
                 <label class="form-check-label small text-secondary" for="filterHanyaCatatanPL">Hanya yang ada catatan</label>
             </div>
             @endif
+            <div class="input-group input-group-sm" style="width: auto;">
+                <span class="input-group-text bg-white border-end-0 text-secondary" title="Filter Bulan"><i class="bi bi-calendar3"></i></span>
+                <select class="form-select form-select-sm border-start-0 ps-1" id="filterBulanPL" aria-label="Filter Bulan" style="min-width: 145px;">
+                    <option value="">Semua Bulan</option>
+                    @foreach($daftarBulan ?? [] as $bulanVal => $bulanLabel)
+                        <option value="{{ $bulanVal }}" {{ ($selectedBulan ?? '') === $bulanVal ? 'selected' : '' }}>{{ $bulanLabel }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div class="input-group input-group-sm" style="max-width: 250px;">
                 <span class="input-group-text bg-white border-end-0 text-secondary"><i class="bi bi-search"></i></span>
-                <input type="text" class="form-control border-start-0 ps-0 table-search-box" data-target-table="plTable" placeholder="Cari no. PL, keterangan...">
+                <input type="text" class="form-control border-start-0 ps-0" id="searchPLTable" placeholder="Cari no. PL, keterangan...">
             </div>
         </div>
     </div>
@@ -336,7 +345,7 @@
             </thead>
             <tbody>
                 @foreach($packingLists as $index => $pl)
-                <tr data-id="{{ $pl->kode_trx_pl }}" data-has-catatan="{{ !empty($pl->catatan_ekstraksi) ? '1' : '0' }}">
+                <tr data-id="{{ $pl->kode_trx_pl }}" data-has-catatan="{{ !empty($pl->catatan_ekstraksi) ? '1' : '0' }}" data-bulan="{{ \Carbon\Carbon::parse($pl->tanggal_pl)->format('Y-m') }}">
                     <td class="row-number text-secondary">{{ $index + 1 }}</td>
                     <td>
                         @if(!empty($pl->no_pl_jne))
@@ -565,19 +574,81 @@
         const formEdit = document.getElementById('formEditPL');
         const btnUpdatePL = document.getElementById('btnUpdatePL');
 
-        // Filter Hanya yang Ada Catatan (Owner)
+        // Filter Terpadu Tabel Packing List (Bulan + Hanya yang Ada Catatan + Pencarian)
         const filterHanyaCatatan = document.getElementById('filterHanyaCatatanPL');
-        if (filterHanyaCatatan) {
-            filterHanyaCatatan.addEventListener('change', function () {
-                const rows = document.querySelectorAll('#plTable tbody tr');
-                rows.forEach(row => {
-                    if (this.checked) {
-                        row.style.display = row.getAttribute('data-has-catatan') === '1' ? '' : 'none';
-                    } else {
-                        row.style.display = '';
+        const filterBulan = document.getElementById('filterBulanPL');
+        const searchPLTable = document.getElementById('searchPLTable');
+        const plCountBadge = document.getElementById('plCountBadge');
+
+        function applyPLTableFilters() {
+            const table = document.getElementById('plTable');
+            if (!table) return;
+
+            const onlyCatatan = filterHanyaCatatan ? filterHanyaCatatan.checked : false;
+            const selectedBulan = filterBulan ? filterBulan.value : '';
+            const query = searchPLTable ? searchPLTable.value.toLowerCase().trim() : '';
+
+            const rows = table.querySelectorAll('tbody tr[data-id]');
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                const matchCatatan = !onlyCatatan || row.getAttribute('data-has-catatan') === '1';
+                const matchBulan = !selectedBulan || row.getAttribute('data-bulan') === selectedBulan;
+                const matchSearch = !query || row.textContent.toLowerCase().includes(query);
+
+                if (matchCatatan && matchBulan && matchSearch) {
+                    row.style.display = '';
+                    visibleCount++;
+                    const numCell = row.querySelector('.row-number');
+                    if (numCell) {
+                        numCell.textContent = visibleCount;
                     }
-                });
+                } else {
+                    row.style.display = 'none';
+                }
             });
+
+            if (plCountBadge) {
+                plCountBadge.textContent = visibleCount;
+            }
+
+            let emptyMsgRow = table.querySelector('.empty-search-row');
+            if (visibleCount === 0 && (rows.length > 0 || onlyCatatan || selectedBulan || query)) {
+                if (!emptyMsgRow) {
+                    emptyMsgRow = document.createElement('tr');
+                    emptyMsgRow.className = 'empty-search-row text-center text-muted';
+                    const colCount = table.querySelectorAll('thead th').length || 12;
+                    emptyMsgRow.innerHTML = `<td colspan="${colCount}" class="py-4"><i class="bi bi-funnel me-2"></i>Tidak ada transaksi Packing List yang sesuai filter.</td>`;
+                    table.querySelector('tbody').appendChild(emptyMsgRow);
+                }
+            } else if (emptyMsgRow) {
+                emptyMsgRow.remove();
+            }
+        }
+
+        if (filterHanyaCatatan) {
+            filterHanyaCatatan.addEventListener('change', applyPLTableFilters);
+        }
+
+        if (filterBulan) {
+            filterBulan.addEventListener('change', function () {
+                const url = new URL(window.location.href);
+                if (this.value) {
+                    url.searchParams.set('bulan', this.value);
+                } else {
+                    url.searchParams.delete('bulan');
+                }
+                window.history.replaceState(null, '', url.toString());
+                applyPLTableFilters();
+            });
+        }
+
+        if (searchPLTable) {
+            searchPLTable.addEventListener('input', applyPLTableFilters);
+        }
+
+        if (filterBulan && filterBulan.value) {
+            applyPLTableFilters();
         }
 
         // Hitung Grand Total Input (Owner)

@@ -394,7 +394,7 @@ Pengecekan silang memunculkan peringatan informatif tanpa membatalkan proses eks
    - Nomor connote kembar di dalam dokumen PDF yang sama (ditandai dengan flag duplikat dan tooltip).
    - Nomor connote sudah pernah tercatat sebelumnya di database (ditandai dengan flag duplikat dan tooltip).
    - Terdapat User Id yang berbeda-beda di dalam satu dokumen.
-   - Baris connote yang tidak cocok pola dikembalikan sebagai teks peringatan (tidak dibuang diam-diam).
+   - Baris connote yang tidak cocok pola dikembalikan sebagai teks peringatan (tidak dibuang diam-diam). Parser telah dilengkapi sistem toleransi multi-tier (Tier 1 regex fleksibel yang mendukung kode layanan bervariasi seperti `JTR5_23`, `REG-23` serta teks menempel seperti `4ISMA` dan `40,000.00CGK10404`, serta Tier 2 anchor-based fallback).
    - Nama file PDF sudah pernah diunggah sebelumnya.
 
 ### D. Batasan & Pertanyaan Terbuka untuk Pemilik Usaha
@@ -451,4 +451,31 @@ Saat aplikasi diakses melalui domain publik (`https://jne.f-fantasy.site`) via C
 2. **Pastikan `APP_DEBUG=false`**: Mencegah kebocoran struktur kode, rincian database, dan environment variable pada halaman error.
 3. **Aktifkan Cloudflare Access (Zero Trust)**: Lindungi domain `jne.f-fantasy.site` dengan verifikasi email OTP di level Cloudflare sebelum mencapai web server lokal (panduan lengkap di `docs/DEPLOY_CLOUDFLARE.md`).
 4. **Backup Rutin Database**: Jalankan penjadwalan backup database MariaDB secara berkala (`mysqldump`) ke media penyimpanan terpisah yang aman.
+
+---
+
+## VIII. REFACTORING PARSER CASHLESS BERBASIS JANGKAR HO (ANCHOR-BASED SPLITTING)
+
+### A. Masalah Sebelumnya
+1. **Wrapping Teks Multi-baris (Line Break Fragility)**: Pada nama merchant yang panjang dan terpecah menjadi 2 atau 3 baris di PDF (contoh: baris 5 `AYAH AISYAH DAN\nRAFFA`), parsing per-baris konvensional (`explode("\n")`) memotong nama merchant atau membuang baris berikutnya karena tidak mengandung kolom lengkap.
+2. **Teks Kolom Menempel (Glued Fields)**: Pada hasil ekstraksi vektor teks PDF, nomor urut sering menempel ke nama merchant (contoh: `1ANA`, `4ISMA`), dan Cnote Amount sering menempel ke kode Destination (contoh: `26,000.00SRG22216`, `40,000.00CGK10404`).
+3. **Karakter Layanan & Nomor Connote Bervariasi**: Kode layanan kurir JNE dapat memiliki format bergaris bawah atau karakter khusus (contoh: `JTR5_23`), dan nomor connote memiliki berbagai format alfanumerik serta tanda hubung (contoh: `JNRC-2003992170`, `TG3580852071`, `JT46651972569`, `KAJ0308905412997`).
+
+### B. Solusi Arsitektur Baru
+1. **Penyambungan Teks & Normalisasi Whitespace**: Seluruh teks tabel connote disambung menjadi satu string kontinu dengan penggantian whitespace berulang (`\n`, `\r`, `\t`, spasi ganda) menjadi satu spasi tunggal. Hal ini menjamin nama merchant multi-baris otomatis tersambung utuh dengan spasi tunggal (`"AYAH AISYAH DAN RAFFA"`).
+2. **Pemecahan Rekam Berdasarkan Jangkar `HO-<angka>-<angka>`**:
+   - Menemukan semua offset jangkar `HO-\d+-\d+`.
+   - Prefix sebelum jangkar berisi nomor urut dan nama merchant.
+   - Pemisahan nomor urut dilakukan dengan mencocokkan nomor urut yang diharapkan (`$expectedRow`), sehingga jika merchant diawali angka atau menempel (`1ANA`), nomor urut terpotong dengan akurat.
+3. **Pemisahan Field Toleran (Tier 1 & Tier 2 Fallback)**:
+   - **Cnote No**: Ditangkap sebagai token tepat sebelum flag persetujuan `Y`/`N` dengan dukungan karakter `[A-Za-z0-9_-]+`.
+   - **Cnote Amount & Destination**: Pola `([\d,]+\.\d{2})\s*([A-Za-z0-9_-]+)` memisahkan nilai desimal dua angka dari kode destinasi baik menempel maupun berjarak spasi.
+   - **Kode Layanan**: Mendukung alfanumerik dan garis bawah (`[A-Za-z0-9_-]+`).
+   - **Tiga Angka Terakhir**: Menjamin Qty, Weight, dan Goods Val (`##,###.##` atau `-`) terambil tepat di ujung record, dan sisa teks berikutnya otomatis diteruskan sebagai prefix record berikutnya.
+4. **Pengaman & Validasi Terjaga**:
+   - Validasi celah nomor urut connote tetap aktif.
+   - Cross-check akumulasi Cnote Amount dan Goods Val terhadap baris total cetak PDF tetap berlaku.
+   - Baris yang rusak atau gagal diparsing dilaporkan secara transparan sebagai peringatan (tidak dibuang diam-diam).
+   - Pengujian otomatis mencakup fixture baru `CL_131126.txt` (5 connote, 0 peringatan), fixture lama `cl041126.txt`, `CL_061126.txt`, `CL_071126.txt`, dan baris uji toleransi `JT46651972569`.
+
 

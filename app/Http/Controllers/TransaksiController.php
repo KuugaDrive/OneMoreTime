@@ -37,7 +37,7 @@ class TransaksiController extends Controller
     // ==========================================
     // 1. TRANSAKSI PACKING LIST
     // ==========================================
-    public function packingList()
+    public function packingList(Request $request)
     {
         $user = auth()->user();
         if ($user && $user->isAdmin()) {
@@ -56,10 +56,32 @@ class TransaksiController extends Controller
             ->orderBy('kode_trx_pl', 'desc')
             ->get();
 
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        $daftarBulan = [];
+        foreach ($packingLists as $pl) {
+            if (!empty($pl->tanggal_pl)) {
+                $dt = Carbon::parse($pl->tanggal_pl);
+                $ym = $dt->format('Y-m');
+                if (!isset($daftarBulan[$ym])) {
+                    $daftarBulan[$ym] = ($namaBulan[(int) $dt->format('n')] ?? $dt->format('F')) . ' ' . $dt->format('Y');
+                }
+            }
+        }
+
+        $selectedBulan = trim((string) $request->query('bulan', ''));
+        if ($selectedBulan !== '' && !isset($daftarBulan[$selectedBulan])) {
+            $selectedBulan = '';
+        }
+
         $cabangs = Cabang::orderBy('id_cab')->get();
         $nextCode = CodeGenerator::nextPackingListCode();
 
-        return view('transaksi.packing-list', compact('packingLists', 'nextCode', 'cabangs'));
+        return view('transaksi.packing-list', compact('packingLists', 'nextCode', 'cabangs', 'daftarBulan', 'selectedBulan'));
     }
 
     public function storePackingList(StorePackingListRequest $request)

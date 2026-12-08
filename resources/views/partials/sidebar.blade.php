@@ -74,7 +74,7 @@
             <li class="sidebar-nav-item">
                 <a href="{{ route('transaksi.cashless') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.cashless') ? 'active' : '' }}">
                     <i class="bi bi-credit-card-2-front"></i>
-                    <span>Transaksi Cashless</span>
+                    <span>Cashless</span>
                 </a>
             </li>
 
@@ -88,7 +88,7 @@
                 <li class="sidebar-nav-item">
                     <a href="{{ route('transaksi.operasional') }}" class="sidebar-nav-link {{ request()->routeIs('transaksi.operasional') ? 'active' : '' }}">
                         <i class="bi bi-receipt"></i>
-                        <span>Biaya Operasional</span>
+                        <span>Beban Operasional</span>
                     </a>
                 </li>
             @endif

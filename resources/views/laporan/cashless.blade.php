@@ -5,8 +5,8 @@
 @section('content')
 <div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4 no-print">
     <div>
-        <h1 class="page-title">Laporan Cashless (Arsip)</h1>
-        <p class="page-subtitle">Arsip dokumen kiriman transaksi cashless JNE per connote. Tidak masuk dalam perhitungan laba bersih.</p>
+        <h1 class="page-title">Laporan Cashless</h1>
+        <p class="page-subtitle">Dokumen kiriman transaksi cashless JNE per connote. Tidak masuk dalam perhitungan laba bersih.</p>
     </div>
     <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-outline-secondary btn-sm px-3" onclick="window.print()">

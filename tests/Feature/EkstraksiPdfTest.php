@@ -28,9 +28,19 @@ class EkstraksiPdfTest extends TestCase
             ['nama_status' => 'Aktif', 'level' => 1]
         );
 
-        $this->cabang1 = Cabang::firstOrCreate(
+        $softCab = Cabang::withTrashed()->find('CB-001');
+        if ($softCab && $softCab->trashed()) {
+            $softCab->restore();
+        }
+
+        $this->cabang1 = Cabang::where('user_name_jne', 'BASECLG')->first() ?? Cabang::firstOrCreate(
             ['id_cab' => 'CB-001'],
             ['nama_cabang' => 'Cabang Cilegon', 'alamat' => 'Cilegon', 'nama_pic' => 'PIC 1', 'no_hp' => '08123456789', 'user_name_jne' => 'BASECLG']
+        );
+
+        Cabang::firstOrCreate(
+            ['id_cab' => 'CB-001'],
+            ['nama_cabang' => 'Cabang Cilegon', 'alamat' => 'Cilegon', 'nama_pic' => 'PIC 1', 'no_hp' => '08123456789', 'user_name_jne' => null]
         );
 
         $this->cabang2 = Cabang::firstOrCreate(
@@ -439,7 +449,7 @@ class EkstraksiPdfTest extends TestCase
 
         $savedPl = PackingList::where('no_pl_jne', 'PL/17/2510004621')->first();
         $this->assertNotNull($savedPl);
-        $this->assertEquals('CB-001', $savedPl->id_cab); // Cabang akun Admin
+        $this->assertEquals($this->admin->id_cab, $savedPl->id_cab); // Cabang akun Admin
         $this->assertEquals(20, $savedPl->jumlah_paket);
         $this->assertEquals('PL_4621.pdf', $savedPl->nama_file_pdf);
         $this->assertNotNull($savedPl->agent_name);
@@ -478,8 +488,8 @@ class EkstraksiPdfTest extends TestCase
 
         $savedPl = PackingList::where('no_pl_jne', 'PL/17/2510004621')->first();
         $this->assertNotNull($savedPl);
-        // Harus TETAP sesuai akun admin (CB-001) dan data PDF asli
-        $this->assertEquals('CB-001', $savedPl->id_cab);
+        // Harus TETAP sesuai akun admin dan data PDF asli
+        $this->assertEquals($this->admin->id_cab, $savedPl->id_cab);
         $this->assertEquals(436000.00, (float) $savedPl->total);
         $this->assertEquals(20, $savedPl->jumlah_paket);
 

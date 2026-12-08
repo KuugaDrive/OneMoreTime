@@ -44,10 +44,13 @@ class EkstraksiParserTest extends TestCase
         $this->assertNotEmpty($this->plFixtureText, "Fixture PL_4621.txt wajib ada.");
 
         // Pastikan cabang BASECLG terdaftar
-        Cabang::updateOrCreate(
-            ['user_name_jne' => 'BASECLG'],
-            ['id_cab' => 'CB-001', 'nama_cabang' => 'Cabang Cilegon']
-        );
+        if (!Cabang::where('user_name_jne', 'BASECLG')->exists()) {
+            Cabang::create([
+                'id_cab' => 'CB-001',
+                'nama_cabang' => 'Cabang Cilegon',
+                'user_name_jne' => 'BASECLG',
+            ]);
+        }
 
         $hasil = $this->plParser->parse($this->plFixtureText);
 
@@ -73,7 +76,8 @@ class EkstraksiParserTest extends TestCase
 
         // User Name & Cabang
         $this->assertEquals('BASECLG', $data['user_name_jne']);
-        $this->assertEquals('CB-001', $data['id_cab']);
+        $expectedCab = Cabang::where('user_name_jne', 'BASECLG')->value('id_cab');
+        $this->assertEquals($expectedCab, $data['id_cab']);
 
         // Connote cancel/COD tidak ikut terhitung di jumlah paket, tetapi memicu peringatan informatif
         $this->assertContains("Dokumen memuat connote Cancel/COD yang tidak dihitung.", $hasil->peringatan);
@@ -140,10 +144,13 @@ class EkstraksiParserTest extends TestCase
     {
         $this->assertNotEmpty($this->csFixtureText, "Fixture cl041126.txt wajib ada.");
 
-        Cabang::updateOrCreate(
-            ['user_name_jne' => 'BASECLG'],
-            ['id_cab' => 'CB-001', 'nama_cabang' => 'Cabang Cilegon']
-        );
+        if (!Cabang::where('user_name_jne', 'BASECLG')->exists()) {
+            Cabang::create([
+                'id_cab' => 'CB-001',
+                'nama_cabang' => 'Cabang Cilegon',
+                'user_name_jne' => 'BASECLG',
+            ]);
+        }
 
         $hasil = $this->csParser->parse($this->csFixtureText);
 
@@ -152,7 +159,8 @@ class EkstraksiParserTest extends TestCase
 
         // Header
         $this->assertEquals('04-11-2026', $data['tanggal_cashless']);
-        $this->assertEquals('CB-001', $data['id_cab']);
+        $expectedCab = Cabang::where('user_name_jne', 'BASECLG')->value('id_cab');
+        $this->assertEquals($expectedCab, $data['id_cab']);
         $this->assertEquals('BASECLG', $data['user_id_jne']);
 
         // Items count: 6 baris
@@ -240,6 +248,42 @@ class EkstraksiParserTest extends TestCase
 
         $this->assertFalse($hasil->isSuccess());
         $this->assertContains("Dokumen tidak dikenali sebagai Laporan Cashless JNE.", $hasil->galat);
+    }
+
+    public function test_cashless_tolerant_parsing_with_underscored_service_and_glued_fields(): void
+    {
+        $customText = <<<TXT
+Laporan Cashless
+Periode :02-NOV-2026 s/d 02-NOV-2026
+Merchant :All
+Marketplace:All
+Services :All
+Username :All Users
+Cust ID :10996700 - GORDA RAYA
+No. Merchant	HO No.	Created Date User Id Cnote No. Approved Cnote Amount DestinationServicesQTY Weight Goods Val.
+4ISMA HO-251-261102133333 02-11-2026 13:33 BASECLG JT46651972569 Y 40,000.00CGK10404 JTR5_23 22 7 494,922.00
+TXT;
+
+        $hasil = $this->csParser->parse($customText);
+
+        $this->assertTrue($hasil->isSuccess(), 'Ekstraksi harus berhasil tanpa error');
+        $this->assertCount(1, $hasil->data['items']);
+
+        $item = $hasil->data['items'][0];
+        $this->assertEquals('ISMA', $item['merchant']);
+        $this->assertEquals('JT46651972569', $item['cnote_no']);
+        $this->assertEquals('Y', $item['approved']);
+        $this->assertEquals('40.000,00', $item['cnote_amount']);
+        $this->assertEquals(40000.00, $item['cnote_amount_raw']);
+        $this->assertEquals('CGK10404', $item['destination']);
+        $this->assertEquals('JTR5_23', $item['services']);
+        $this->assertEquals('494.922,00', $item['goods_val']);
+        $this->assertEquals(494922.00, $item['goods_val_raw']);
+
+        // Pastikan tidak ada peringatan baris connote tidak cocok pola
+        foreach ($hasil->peringatan as $p) {
+            $this->assertStringNotContainsString('tidak cocok pola', $p);
+        }
     }
 
     // =========================================================================
@@ -395,5 +439,60 @@ class EkstraksiParserTest extends TestCase
         $this->assertTrue($csHasil->isSuccess());
         $this->assertNotNull($csHasil->data['agent_name']);
         $this->assertEquals('GORDA RAYA', $csHasil->data['agent_name']);
+    }
+
+    public function test_cashless_fixture_cl_131126_anchor_split_multiline_and_glued_fields(): void
+    {
+        $path = base_path('tests/Fixtures/teks/CL_131126.txt');
+        $this->assertFileExists($path);
+        $text = file_get_contents($path);
+
+        $hasil = $this->csParser->parse($text);
+
+        $this->assertTrue($hasil->isSuccess(), 'Ekstraksi fixture CL_131126 harus berhasil');
+        // Total 94.000,00 dan 131.810,00 cocok tanpa peringatan
+        $this->assertEmpty($hasil->peringatan, 'Fixture CL_131126 harus cocok tanpa peringatan: ' . implode(', ', $hasil->peringatan));
+
+        $data = $hasil->data;
+        $this->assertCount(5, $data['items']);
+
+        // Baris 1: 1ANA ... JNRC-2003992170 Y 26,000.00SRG22216 REG23 1 0 38,511.00
+        $row1 = $data['items'][0];
+        $this->assertEquals('ANA', $row1['merchant']);
+        $this->assertEquals('JNRC-2003992170', $row1['cnote_no']);
+        $this->assertEquals('Y', $row1['approved']);
+        $this->assertEquals(26000.00, $row1['cnote_amount_raw']);
+        $this->assertEquals('26.000,00', $row1['cnote_amount']);
+        $this->assertEquals('SRG22216', $row1['destination']);
+        $this->assertEquals('REG23', $row1['services']);
+        $this->assertEquals(38511.00, $row1['goods_val_raw']);
+        $this->assertEquals('38.511,00', $row1['goods_val']);
+
+        // Baris 2: CM44708561333 Y 23,000.00 SRG21803 REG23 1 1 1,000.00
+        $row2 = $data['items'][1];
+        $this->assertEquals('SHOPEE SELLER', $row2['merchant']);
+        $this->assertEquals('CM44708561333', $row2['cnote_no']);
+        $this->assertEquals(23000.00, $row2['cnote_amount_raw']);
+        $this->assertEquals('SRG21803', $row2['destination']);
+        $this->assertEquals(1000.00, $row2['goods_val_raw']);
+
+        // Baris 5: multi-line merchant "AYAH AISYAH DAN\nRAFFA" terhubung utuh dengan satu spasi
+        $row5 = $data['items'][4];
+        $this->assertEquals('AYAH AISYAH DAN RAFFA', $row5['merchant']);
+        $this->assertEquals('TG3580852071', $row5['cnote_no']);
+        $this->assertEquals('Y', $row5['approved']);
+        $this->assertEquals(11000.00, $row5['cnote_amount_raw']);
+        $this->assertEquals('CGK10106', $row5['destination']);
+        $this->assertEquals('REG23', $row5['services']);
+        $this->assertEquals(19499.00, $row5['goods_val_raw']);
+
+        // Ringkasan finansial cocok dengan total PDF
+        $this->assertEquals(5, $data['ringkasan']['jumlah_connote']);
+        $this->assertEquals(94000.00, $data['ringkasan']['total_cnote_amount_raw']);
+        $this->assertEquals(131810.00, $data['ringkasan']['total_goods_val_raw']);
+        $this->assertEquals('94.000,00', $data['ringkasan']['total_cnote_amount']);
+        $this->assertEquals('131.810,00', $data['ringkasan']['total_goods_val']);
+        $this->assertEquals(94000.00, $data['ringkasan']['total_cnote_pdf']);
+        $this->assertEquals(131810.00, $data['ringkasan']['total_goods_pdf']);
     }
 }
