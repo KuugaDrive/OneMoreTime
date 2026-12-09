@@ -7,6 +7,7 @@ use App\Http\Controllers\MasterController;
 use App\Http\Controllers\TransaksiController;
 use App\Http\Controllers\LaporanController;
 use App\Http\Controllers\EkstraksiPdfController;
+use App\Http\Controllers\DatabaseBackupController;
 
 /*
 |--------------------------------------------------------------------------
@@ -125,6 +126,13 @@ Route::middleware(['auth', 'active'])->group(function () {
             // BAGIAN H: Laporan Pendapatan
             Route::get('/pendapatan', [LaporanController::class, 'pendapatan'])->name('pendapatan');
             Route::get('/pendapatan/pdf', [LaporanController::class, 'pendapatanPdf'])->name('pendapatan.pdf');
+        });
+
+        // Pengaturan Sistem: Backup & Restore Database (Khusus Owner)
+        Route::prefix('pengaturan')->name('pengaturan.')->group(function () {
+            Route::get('/backup', [DatabaseBackupController::class, 'index'])->name('backup');
+            Route::post('/backup/download', [DatabaseBackupController::class, 'download'])->name('backup.download');
+            Route::post('/backup/restore', [DatabaseBackupController::class, 'restore'])->name('backup.restore');
         });
     });
 });
