@@ -137,19 +137,6 @@
                     </a>
                 </li>
             </ul>
-
-            <!-- =========================================================================
-                 4. SISTEM (Khusus Owner)
-                 ========================================================================= -->
-            <div class="sidebar-section-title mt-2">Sistem</div>
-            <ul class="sidebar-nav-list">
-                <li class="sidebar-nav-item">
-                    <a href="{{ route('pengaturan.backup') }}" class="sidebar-nav-link {{ request()->routeIs('pengaturan.backup*') ? 'active' : '' }}">
-                        <i class="bi bi-database-down"></i>
-                        <span>Backup &amp; Restore</span>
-                    </a>
-                </li>
-            </ul>
         @endif
     </nav>
 

@@ -74,8 +74,8 @@ php artisan native:serve
 Periksa:
 1. Halaman login tampil rapi meski internet komputer dimatikan.
 2. Login dengan akun Owner/Admin Anda yang ada di database saat ini.
-3. Pastikan 26 Packing List, 24 Cashless, filter bulan, dan menu **Sistem → Backup & Restore** tampil normal.
-4. Uji unduh salah satu laporan PDF dan uji **Unduh Backup (.sqlite)**.
+3. Pastikan 26 Packing List, 24 Cashless, dan filter bulan tampil normal.
+4. Uji unduh salah satu laporan PDF.
 
 ---
 
@@ -95,4 +95,3 @@ Hasil file installer `.exe` akan muncul di folder `dist/`.
 
 1. Saat `.exe` dibuka pertama kali di komputer target, aplikasi otomatis membuat database SQLite di folder `%APPDATA%` Windows, menjalankan migrasi, lalu **otomatis menyalin seluruh data riil dari `database/initial_data.sqlite`** ke database aktif.
 2. Pada pembukaan ke-2 dan seterusnya, data langsung dibaca dari database aktif di `%APPDATA%` sehingga semua transaksi baru tersimpan permanen di PC tersebut.
-3. Gunakan menu **Sistem → Backup & Restore** secara rutin untuk mengunduh file `.sqlite` ke flashdisk/Google Drive sebagai cadangan.
